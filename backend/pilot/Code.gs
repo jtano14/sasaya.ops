@@ -295,3 +295,56 @@ function stage04Edit(table,id,variant,expected){
   SpreadsheetApp.flush();return stage04Status();
  }finally{lock.releaseLock()}
 }
+
+/** Stage 04C: fixed fictional history, separate from operational tenant records. */
+function stage04HistoryRows_(){
+ const out={Parties:[],Contracts:[],Occupancy:[],TenantEvents:[],Settlements:[]};
+ for(const [suffix,start,end,settlement] of [['A','2025-01-01','2025-12-31','PILOT_CLOSED'],['B','2026-01-01','2026-11-30','PILOT_WAITING_UTILITIES']]){
+  const id='PILOT04C-BAM-214-'+suffix, unit='BAM-214', person=id+'-P', contract=id+'-C', occ=id+'-O', event=id+'-E';
+  out.Parties.push([person,'PILOT_RESIDENT','架空退去者 '+suffix,'','Synthetic former resident '+suffix,'','','','PILOT_TEST']);
+  out.Contracts.push([contract,unit,person,'',start,end,'','PILOT04C',42500,23100,200000,42500,'PILOT_TERMINATED','','']);
+  out.Occupancy.push([occ,unit,person,contract,start,end,'PILOT_DEPARTED',event]);
+  out.TenantEvents.push([event,unit,occ,'DEPARTURE',end,end,end,'','','PILOT_TEST','','']);
+  out.Settlements.push([id+'-S',event,contract,person,settlement,'','','','','',settlement==='PILOT_WAITING_UTILITIES'?'YES':'NO','','','']);
+ }
+ return out;
+}
+function stage04HistoryInspect_(db){
+ const fixtures=stage04HistoryRows_(), found={},missing=[];
+ for(const [table,rows] of Object.entries(fixtures)){
+  const sh=db.getSheetByName(table), actual=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,SCHEMA[table].length).getValues():[];
+  found[table]=[];
+  for(const row of rows){
+   const hits=actual.filter(r=>r[0]===row[0]);
+   if(hits.length>1||hits.length===1&&!stage04Matches_(table,hits[0],row))throw new Error('History fixture conflict: '+table);
+   if(hits.length)found[table].push(row.slice());else missing.push({table,row});
+  }
+  if(['Contracts','Occupancy','TenantEvents'].includes(table)&&actual.some(r=>r[1]==='BAM-214'&&!rows.some(f=>f[0]===r[0])))throw new Error('Existing room history conflict.');
+ }
+ const units=db.getSheetByName('Units').getDataRange().getDisplayValues().slice(1);
+ if(units.filter(r=>r[0]==='BAM-214'&&r[1]==='BAM').length!==1)throw new Error('History room missing or duplicated.');
+ return {found,missing};
+}
+function stage04HistoryStatus(){
+ const db=pilotDatabase_(), existing=stage04Inspect_(db), hist=stage04HistoryInspect_(db);
+ if(existing.missing.length)throw new Error('Complete Stage 04A first.');
+ const current=existing.found.Occupancy.map(o=>({room:o[1],nameJa:existing.found.Parties.find(p=>p[0]===o[2])[2],nameEn:existing.found.Parties.find(p=>p[0]===o[2])[4],start:o[4],end:'',status:'CURRENT'}));
+ const departed=hist.found.Occupancy.map(o=>{const p=hist.found.Parties.find(p=>p[0]===o[2]), settlement=hist.found.Settlements.find(s=>s[2]===o[3]);return {room:o[1],nameJa:p?.[2]||'',nameEn:p?.[4]||'',start:o[4],end:o[5],status:settlement?.[4]||'INCOMPLETE'}});
+ return {missing:hist.missing.length,current,departed,vacant:hist.missing.length?[]:[{room:'BAM-214',nameJa:'',nameEn:'',start:'',end:'',status:'VACANT'}]};
+}
+function stage04HistorySeed(){
+ const actor=assertOwner_(),lock=LockService.getScriptLock();lock.waitLock(30000);
+ try{
+  const db=pilotDatabase_();if(stage04Inspect_(db).missing.length)throw new Error('Complete Stage 04A first.');
+  const x=stage04HistoryInspect_(db),audit=db.getSheetByName('AuditLog');
+  for(const {table,row} of x.missing){
+   const sh=db.getSheetByName(table),target=sh.getLastRow()+1;
+   audit.appendRow([Utilities.getUuid(),new Date(),actor,'PILOT04C_WRITE_INTENT',table,row[0],'',JSON.stringify(row),'Fixed fictional departure history']);
+   SCHEMA[table].forEach((col,i)=>{if(/(_date|_id|_key|_version)$/.test(col))sh.getRange(target,i+1).setNumberFormat('@')});
+   sh.getRange(target,1,1,row.length).setValues([row]);SpreadsheetApp.flush();
+   if(!stage04Matches_(table,sh.getRange(target,1,1,row.length).getValues()[0],row))throw new Error('History readback failed.');
+   audit.appendRow([Utilities.getUuid(),new Date(),actor,'PILOT04C_WRITE_VERIFIED',table,row[0],'',JSON.stringify(row),'Fixed fictional departure history']);
+  }
+  SpreadsheetApp.flush();return stage04HistoryStatus();
+ }finally{lock.releaseLock()}
+}
