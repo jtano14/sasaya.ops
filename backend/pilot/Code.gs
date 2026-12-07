@@ -133,7 +133,7 @@ function pilotDatabase_(){
     if(!sh||JSON.stringify(sh.getRange(1,1,1,columns.length).getDisplayValues()[0])!==JSON.stringify(columns))throw new Error('Schema check failed: '+name);
   }
   const settings=Object.fromEntries(db.getSheetByName('Settings').getDataRange().getDisplayValues().slice(1).map(r=>[r[0], r[1]]));
-  if(settings.environment!=='PILOT'||settings.issue_enabled!=='false'||settings.email_enabled!=='false')throw new Error('Pilot safety settings not confirmed.');
+  if(settings.environment!=='PILOT'||String(settings.issue_enabled).trim().toLowerCase()!=='false'||String(settings.email_enabled).trim().toLowerCase()!=='false')throw new Error('Pilot safety settings not confirmed.');
   return db;
 }
 function pilotRow_(variant){
