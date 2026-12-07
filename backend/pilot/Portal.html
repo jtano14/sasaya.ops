@@ -203,13 +203,31 @@ function panel(){
   const occupants=records.Occupancy.filter(o=>o[3]===c[0]);
   const names=occupants.map(o=>records.Parties.find(p=>p[0]===o[2])?.[state.lang==='ja'?2:4]||'—');
   const charges=records.MoveInCharges.filter(r=>r[1]===c[0]);
-  rows.push([esc(c[1]),esc(names.join(' / ')),occupants.length,esc(c[6]),esc(c[5]),yen(c[8]),yen(c[9]*occupants.length),yen(charges.find(r=>r[2]==='REGISTRATION')?.[3]||0),yen(charges.find(r=>r[2]==='ADVANCE_RENT')?.[3]||0),esc(T('未確認','Unconfirmed'))]);
+  rows.push([esc(c[1]),esc(names.join(' / ')),occupants.length,esc(c[6]),esc(c[5]),yen(c[8]),yen(c[9]*occupants.length),yen(charges.find(r=>r[2]==='REGISTRATION')?.[3]||0),yen(charges.find(r=>r[2]==='ADVANCE_RENT')?.[3]||0),esc(charges.length===3&&charges.every(r=>r[6]==='PILOT_CONFIRMED')?T('確認済','Confirmed'):T('未確認','Unconfirmed'))]);
  }
  section.innerHTML='<h3>'+T('データベース登録テスト（架空）','Database register test (synthetic)')+'</h3><p>'+T('下記のみ実際のパイロットDBに保存されます。既存の見本一覧・請求画面とは未連携です。','Only this panel reads and writes the pilot database. The existing demo register and billing remain disconnected.')+'</p><p role="status">'+(busy?T('処理中','Working'):failed?T('接続または保存エラー。再読込してください。','Connection or save error. Reload.'):data?T('未登録レコード: ','Missing records: ')+data.missing:T('未読込','Not loaded'))+'</p><div class="actions"><button id="s04-load" class="secondary">'+T('再読込','Reload records')+'</button><button id="s04-seed" class="primary">'+T('架空契約2件を登録','Register two synthetic contracts')+'</button></div>'+(rows.length?table([T('部屋','Room'),T('入居者','Residents'),T('人数','Count'),T('更新通知','Renewal notice'),T('満了','Expiry'),T('家賃','Rent'),T('共益費','Management'),T('登録料','Registration'),T('前受家賃','Advance rent'),T('入金','Payment')],rows):'');
+ if(data&&data.missing===0&&!failed){
+  const area=document.createElement('div');area.style.marginTop='16px';
+  const heading=document.createElement('h3');heading.textContent=T('架空データ編集テスト','Synthetic editing test');area.append(heading);
+  const note=document.createElement('p');note.textContent=T('固定の架空データのみ変更可能。契約日付の修正テストであり、正式な契約更新や入金処理ではありません。','Only fixed fictional values can be changed. Date correction and payment confirmation tests are not formal contract renewal or bank payment processing.');area.append(note);
+  function editRow(tableName,r,label,variant,details){
+   const line=document.createElement('div');line.className='row';line.style.marginBottom='8px';
+   const description=document.createElement('div');description.textContent=label+' | '+details;line.append(description);
+   const btn=document.createElement('button');btn.className='secondary';btn.textContent=variant?T('元に戻す','Restore original'):T('テスト変更','Apply test change');btn.disabled=busy;btn.onclick=()=>runEdit(tableName,r[0],1-variant,variant);line.append(btn);area.append(line);
+  }
+  for(const p of records.Parties)editRow('Parties',p,p[state.lang==='ja'?2:4],p[5]==='SYNTHETIC CONTACT'?1:0,[p[5],p[6]].filter(Boolean).join(' / ')||T('連絡先未登録','No contact'));
+  for(const c of records.Contracts){
+   const days=Math.round((Date.parse(c[5]+'T00:00:00Z')-Date.parse(new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Tokyo'})+'T00:00:00Z'))/86400000);
+   editRow('Contracts',c,c[1],c[5]==='2027-12-31'?1:0,c[5]+' | '+days+T('日',' days remaining')+' | '+c[6]);
+  }
+  for(const r of records.MoveInCharges)editRow('MoveInCharges',r,r[1].replace('PILOT04-','')+' '+r[2],r[6]==='PILOT_CONFIRMED'?1:0,yen(r[3])+' | '+(r[6]==='PILOT_CONFIRMED'?T('確認済','Confirmed'):T('未確認','Unconfirmed')));
+  section.append(area);
+ }
  view.prepend(section);$('s04-load').disabled=busy;$('s04-seed').disabled=busy||!data||failed||data.missing===0;
  $('s04-load').onclick=()=>run(false);$('s04-seed').onclick=()=>run(true);
 }
 function run(write){busy=true;failed=false;render();const done=r=>{data=r;busy=false;render()},fail=()=>{data=null;busy=false;failed=true;render()};if(typeof google==='undefined'||!google.script?.run){fail();return}const rpc=google.script.run.withSuccessHandler(done).withFailureHandler(fail);if(write)rpc.stage04Seed();else rpc.stage04Status()}
-render=()=>{prior();panel();$('notice').textContent=T('非公開パイロット：接続テストと架空契約登録テストのみ保存。実際の個人情報は入力しないでください。','Private pilot: only connection and fixed synthetic contract tests persist. Do not enter real personal information.')};
+function runEdit(table,id,variant,expected){busy=true;failed=false;render();const done=r=>{data=r;busy=false;render()},fail=()=>{data=null;busy=false;failed=true;render()};if(typeof google==='undefined'||!google.script?.run){fail();return}google.script.run.withSuccessHandler(done).withFailureHandler(fail).stage04Edit(table,id,variant,expected)}
+render=()=>{prior();panel();$('notice').textContent=T('非公開パイロット：接続・架空契約登録・編集テストのみ保存。実際の個人情報は入力しないでください。','Private pilot: only connection, fixed synthetic contract and editing tests persist. Do not enter real personal information.')};
 render();
 })();</script></body></html>
