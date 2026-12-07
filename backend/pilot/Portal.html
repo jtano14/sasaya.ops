@@ -243,4 +243,29 @@ function run(write){busy=true;failed=false;render();const done=r=>{data=r;busy=f
 function runEdit(table,id,variant,expected){busy=true;failed=false;render();const done=r=>{data=r;busy=false;render()},fail=()=>{data=null;busy=false;failed=true;render()};if(typeof google==='undefined'||!google.script?.run){fail();return}google.script.run.withSuccessHandler(done).withFailureHandler(fail).stage04Edit(table,id,variant,expected)}
 render=()=>{prior();panel();$('notice').textContent=T('非公開パイロット：接続・架空契約登録・編集テストのみ保存。実際の個人情報は入力しないでください。','Private pilot: only connection, fixed synthetic contract and editing tests persist. Do not enter real personal information.')};
 render();
+})();</script><script>
+(function(){
+let result=null,busy=false,error=false,filter='current';const previous=render;
+function historyPanel(){
+ if(!['properties','tenants'].includes(state.page)||!selected('BAM'))return;
+ const section=document.createElement('section');section.className='card';section.style.marginTop='16px';
+ section.innerHTML='<h3>'+T('入居履歴テスト（架空）','Occupancy history test (synthetic)')+'</h3><p>'+T('実際の入居情報ではありません。退去済みでも精算が残る場合を検証します。','Fictional records only. Tests independent occupancy and settlement status.')+'</p><p role="status">'+(busy?T('処理中','Working'):error?T('エラー。再読込してください。','Error. Reload.'):result?T('未登録: ','Missing records: ')+result.missing:T('未読込','Not loaded'))+'</p>';
+ const actions=document.createElement('div');actions.className='actions';
+ function btn(label,fn,disabled){const b=document.createElement('button');b.textContent=label;b.className='secondary';b.disabled=disabled;b.onclick=fn;actions.append(b)}
+ btn(T('再読込','Reload history'),()=>run(false),busy);
+ btn(T('架空履歴を登録','Register synthetic history'),()=>run(true),busy||!result||!result.missing);
+ section.append(actions);
+ if(result&&!result.missing&&!error){
+  const filters=document.createElement('div');filters.className='actions';filters.style.margin='12px 0';
+  for(const [key,label] of [['current',T('入居中','Current')],['departed',T('退去済','Departed')],['pending',T('精算待ち','Pending settlements')],['vacant',T('空室','Vacant')]]){
+   const b=document.createElement('button');b.className=filter===key?'primary':'secondary';b.textContent=label;b.onclick=()=>{filter=key;render()};filters.append(b);
+  }section.append(filters);
+  const data=filter==='pending'?result.departed.filter(x=>x.status==='PILOT_WAITING_UTILITIES'):result[filter];
+  const labels={CURRENT:T('入居中','Current'),VACANT:T('空室','Vacant'),PILOT_CLOSED:T('精算済','Settlement closed'),PILOT_WAITING_UTILITIES:T('光熱費待ち','Awaiting utilities')};
+  const wrap=document.createElement('div');wrap.innerHTML=table([T('部屋','Room'),T('入居者','Resident'),T('入居日','Move-in'),T('退去日','Departure'),T('状態','Status')],data.map(x=>[esc(x.room),esc((state.lang==='ja'?x.nameJa:x.nameEn)||'—'),esc(x.start||'—'),esc(x.end||'—'),esc(labels[x.status]||x.status)]));section.append(wrap);
+ }
+ const anchor=$('stage04');if(anchor)anchor.after(section);else $('view').prepend(section);
+}
+function run(write){busy=true;error=false;render();const done=r=>{result=r;busy=false;render()},fail=()=>{result=null;busy=false;error=true;render()};if(typeof google==='undefined'||!google.script?.run){fail();return}const rpc=google.script.run.withSuccessHandler(done).withFailureHandler(fail);if(write)rpc.stage04HistorySeed();else rpc.stage04HistoryStatus()}
+render=()=>{previous();historyPanel();$('notice').textContent=T('非公開パイロット：架空データのみ。実際の個人情報は入力しないでください。','Private pilot: synthetic data only. Do not enter real personal information.')};render();
 })();</script></body></html>
