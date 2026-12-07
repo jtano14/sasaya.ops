@@ -180,3 +180,61 @@ function verifyPrivatePilot(){
   const status=pilotStatus();
   console.log('PILOT READY: '+status.tables+' tables; synthetic test state '+status.variant);
 }
+
+/** Stage 04A: fixed synthetic master-data fixtures; no user-supplied personal data. */
+function stage04Rows_(){
+ const rows={Parties:[],Contracts:[],Occupancy:[],MoveInCharges:[]};
+ for(const [unit,n] of [['BAM-202',1],['BAM-203',2]]){
+  const prefix='PILOT04-'+unit, contract=prefix+'-C', start='2026-12-01', end='2027-11-30';
+  for(let i=1;i<=n;i++){
+   const party=prefix+'-P'+i;
+   rows.Parties.push([party,'PILOT_RESIDENT','架空入居者 '+unit+'-'+i,'','Synthetic resident '+unit+'-'+i,'','','','PILOT_TEST']);
+   rows.Occupancy.push([prefix+'-O'+i,unit,party,contract,start,'','PILOT_TEST','']);
+  }
+  rows.Contracts.push([contract,unit,prefix+'-P1','',start,end,'2027-10-31','PILOT04',42500,23100,200000,42500,'PILOT_TEST','','']);
+  for(const [type,amount] of [['REGISTRATION',200000],['ADVANCE_RENT',42500],['ADVANCE_MANAGEMENT',23100*n]]){
+   rows.MoveInCharges.push([prefix+'-'+type,contract,type,amount,'','','PILOT_UNCONFIRMED','','']);
+  }
+ }
+ return rows;
+}
+function stage04Inspect_(db){
+ const expected=stage04Rows_(), found={}, missing=[];
+ for(const [table, fixtures] of Object.entries(expected)){
+  const sh=db.getSheetByName(table), width=SCHEMA[table].length;
+  const rows=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,width).getValues():[];
+  found[table]=[];
+  for(const fixture of fixtures){
+   const hits=rows.filter(r=>r[0]===fixture[0]);
+   if(hits.length>1||hits.length===1&&JSON.stringify(hits[0].map(String))!==JSON.stringify(fixture.map(String)))throw new Error('Stage 04 fixture conflict: '+table);
+   if(hits.length)found[table].push(hits[0]);else missing.push({table,row:fixture});
+  }
+ }
+ const units=db.getSheetByName('Units').getDataRange().getDisplayValues().slice(1);
+ for(const unit of ['BAM-202','BAM-203'])if(units.filter(r=>r[0]===unit&&r[1]==='BAM').length!==1)throw new Error('Pilot unit missing or duplicated.');
+ for(const table of ['Contracts','Occupancy']){
+  const sh=db.getSheetByName(table), rows=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,SCHEMA[table].length).getValues():[];
+  if(rows.some(r=>['BAM-202','BAM-203'].includes(r[1])&&!expected[table].some(f=>f[0]===r[0])))throw new Error('Existing unit records conflict; no changes made.');
+ }
+ return {found,missing};
+}
+function stage04Status(){
+ const db=pilotDatabase_(), x=stage04Inspect_(db);
+ return {missing:x.missing.length,records:x.found};
+}
+function stage04Seed(){
+ const actor=assertOwner_(), lock=LockService.getScriptLock();lock.waitLock(30000);
+ try{
+  const db=pilotDatabase_(), x=stage04Inspect_(db), audit=db.getSheetByName('AuditLog');
+  for(const item of x.missing){
+   const {table,row}=item, sh=db.getSheetByName(table);
+   audit.appendRow([Utilities.getUuid(),new Date(),actor,'PILOT04_WRITE_INTENT',table,row[0],'',JSON.stringify(row),'Fixed synthetic master-data fixture']);
+   sh.appendRow(row);SpreadsheetApp.flush();
+   const matched=sh.getRange(sh.getLastRow(),1,1,row.length).getValues()[0];
+   if(JSON.stringify(matched.map(String))!==JSON.stringify(row.map(String)))throw new Error('Stage 04 readback failed.');
+   audit.appendRow([Utilities.getUuid(),new Date(),actor,'PILOT04_WRITE_VERIFIED',table,row[0],'',JSON.stringify(row),'Fixed synthetic master-data fixture']);
+  }
+  SpreadsheetApp.flush();
+  return stage04Status();
+ }finally{lock.releaseLock()}
+}
