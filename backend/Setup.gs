@@ -8,11 +8,13 @@ const SCHEMA = {
   Settings: ['key','value','description'],
   Properties: ['property_id','name_ja','name_en','address','status'],
   Units: ['unit_id','property_id','unit_label','area_m2','capacity','status'],
-  Parties: ['party_id','party_type','name_ja','name_kana','name_en','contact','billing_address','status'],
-  Contracts: ['contract_id','unit_id','billing_party_id','document_id','start_date','end_date','renewal_notice_date','rule_version','monthly_rent_yen','management_per_resident_yen','admission_fee_yen','status','approved_by','approved_at'],
+  Parties: ['party_id','party_type','name_ja','name_kana','name_en','contact','phone','billing_address','status'],
+  Contracts: ['contract_id','unit_id','billing_party_id','document_id','start_date','end_date','renewal_notice_date','rule_version','monthly_rent_yen','management_per_resident_yen','admission_fee_yen','advance_rent_yen','status','approved_by','approved_at'],
   Occupancy: ['occupancy_id','unit_id','resident_party_id','contract_id','start_date','end_date','status','source_event_id'],
   BillingRules: ['rule_id','property_id','rule_version','effective_from','effective_to','rule_key','value','unit','approval_status','approved_by','approved_at','notes'],
-  UtilityBills: ['bill_id','property_id','utility_type','supplier','supplier_account','supplier_invoice_no','billing_month','period_start','period_end','usage','usage_unit','amount_yen','tax_yen','source_document_id','duplicate_key','status','approved_by','approved_at'],
+  UtilityBills: ['bill_id','property_id','utility_type','supplier','supplier_account','supplier_invoice_no','supplier_issue_date','billing_month','period_start','period_end','usage','usage_unit','amount_yen','tax_yen','source_document_id','duplicate_key','status','approved_by','approved_at'],
+  UtilityCycle: ['cycle_id','property_id','utility_type','billing_month','expected_status','decision','bill_id','carry_forward','reviewed_by','reviewed_at','notes'],
+  MoveInCharges: ['charge_id','contract_id','charge_type','amount_yen','invoice_id','payment_id','status','approved_by','approved_at'],
   UtilityAllocations: ['allocation_id','bill_id','unit_id','occupancy_id','billing_party_id','period_start','period_end','days','basis','rule_version','allocated_yen','company_share_yen','status','invoice_item_id'],
   TenantEvents: ['event_id','unit_id','occupancy_id','event_type','reported_date','approved_date','received_date','correction_reason','source_document_id','status','approved_by','approved_at'],
   Settlements: ['settlement_id','event_id','contract_id','party_id','status','rent_refund_yen','management_refund_yen','utility_due_yen','other_yen','net_yen','waiting_for_bill','invoice_id','approved_at','approved_by'],
@@ -39,9 +41,10 @@ function initializeSasaya(){
     const rootId=p.getProperty('ROOT_ID');
     const root=rootId?DriveApp.getFolderById(rootId):DriveApp.createFolder('SASAYA Operations Center - PILOT');
     if(!rootId)p.setProperty('ROOT_ID',root.getId());
-    const folders=['00 System Management','01 Management Database','02 BAMBOO','03 CHOKO','04 HIKARI','05 Management Reports','06 Accounting','07 Backups'];
+    const folders=['00 System Management','01 Management Database','02 BAMBOO','03 CHOKO','04 HIKARI','05 Management Reports','06 Accounting','07 Backups','08 Incoming Documents'];
     const folderMap={};
     folders.forEach(name=>folderMap[name]=ensureFolder_(root,name));
+    ['BAMBOO','CHOKO','HIKARI','Unclassified'].forEach(n=>ensureFolder_(folderMap['08 Incoming Documents'],n));
     ['02 BAMBOO','03 CHOKO','04 HIKARI'].forEach(name=>['Contracts','Utility Bills','Tenant Movement Reports','Invoices','Settlements'].forEach(n=>ensureFolder_(folderMap[name],n)));
     const dbId=p.getProperty('DB_ID');
     const db=dbId?SpreadsheetApp.openById(dbId):SpreadsheetApp.create('SASAYA_Master_Database_PILOT');
@@ -67,7 +70,7 @@ function initializeSasaya(){
       }
     });
     seedIfEmpty_(db,'Settings',[
-      ['schema_version','0.1','Pilot schema; not a live financial system'],
+      ['schema_version','0.2','Pilot schema; not a live financial system'],
       ['environment','PILOT','No live data until access and calculation tests pass'],
       ['currency','JPY','Integer yen'],
       ['timezone','Asia/Tokyo','Japan local time'],
@@ -86,7 +89,7 @@ function initializeSasaya(){
       ['HIK-1','HIK','DEMO','','','PILOT']
     ]);
     const a=db.getSheetByName('AuditLog');
-    a.appendRow([Utilities.getUuid(),new Date(),actor,'INITIALIZE','Settings','schema_version','','0.1','Pilot initialization or verification']);
+    a.appendRow([Utilities.getUuid(),new Date(),actor,'INITIALIZE','Settings','schema_version','','0.2','Pilot initialization or verification']);
     SpreadsheetApp.flush();
     console.log('Database: '+db.getUrl());
     console.log('Drive: '+root.getUrl());
