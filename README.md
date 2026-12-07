@@ -29,3 +29,9 @@ Pending rules: future-month prepaid rent, shared room departure, management fee 
 - Utilities retain two electricity input categories and consumption periods. Choko allocation ratios remain synthetic; approved rules must be configured and tested privately.
 - The sample Bamboo invoice appears to add tax again to a utility gross amount; demo treats supplier allocations as tax inclusive and derives tax by rate group. This is a design assumption, not a determination of actual tax treatment. Verify category, tax rounding, invoice reconciliation and A4 printing against approved records before release.
 - Settlement model assumes departure-day-inclusive usage, full departure-month rent, management fee charged using daily proration rounded up to yen, and final utility verification. Current occupancy can be changed explicitly; historical occupancy and tenant-specific account IDs are still pending.
+
+## v0.3
+- Tenant and co-tenant names, contract contact phone, separate synthetic registration/advance rent/management fees and confirmation statuses.
+- Utility tax is derived from gross, not added to it; Hikari inclusive amount unchanged. Invoice alignment and print styling revised; exact A4 output still requires physical verification.
+- Settlement register first; both verified electricity bills must cover the approved departure date and share identical usage periods. Ambiguous or missing bills block issuance. Demo issuance and settlement receipt/refund status are separate. Different meter periods need private reconciliation policy.
+- Arrow controls return to top of page or detail dialog. Public data remains fictional, session-only; actual contract amounts and contacts must be configured privately.
