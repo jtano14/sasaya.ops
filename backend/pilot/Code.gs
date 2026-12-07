@@ -198,6 +198,16 @@ function stage04Rows_(){
  }
  return rows;
 }
+function stage04Normalize_(table,row){
+ return row.map((v,i)=>{
+  if(v instanceof Date && /_date$/.test(SCHEMA[table][i]))
+   return Utilities.formatDate(v,'Asia/Tokyo','yyyy-MM-dd');
+  return String(v);
+ });
+}
+function stage04Matches_(table,actual,expected){
+ return JSON.stringify(stage04Normalize_(table,actual))===JSON.stringify(stage04Normalize_(table,expected));
+}
 function stage04Inspect_(db){
  const expected=stage04Rows_(), found={}, missing=[];
  for(const [table, fixtures] of Object.entries(expected)){
@@ -206,8 +216,8 @@ function stage04Inspect_(db){
   found[table]=[];
   for(const fixture of fixtures){
    const hits=rows.filter(r=>r[0]===fixture[0]);
-   if(hits.length>1||hits.length===1&&JSON.stringify(hits[0].map(String))!==JSON.stringify(fixture.map(String)))throw new Error('Stage 04 fixture conflict: '+table);
-   if(hits.length)found[table].push(hits[0]);else missing.push({table,row:fixture});
+   if(hits.length>1||hits.length===1&&!stage04Matches_(table,hits[0],fixture))throw new Error('Stage 04 fixture conflict: '+table);
+   if(hits.length)found[table].push(fixture.slice());else missing.push({table,row:fixture});
   }
  }
  const units=db.getSheetByName('Units').getDataRange().getDisplayValues().slice(1);
@@ -229,12 +239,19 @@ function stage04Seed(){
   for(const item of x.missing){
    const {table,row}=item, sh=db.getSheetByName(table);
    audit.appendRow([Utilities.getUuid(),new Date(),actor,'PILOT04_WRITE_INTENT',table,row[0],'',JSON.stringify(row),'Fixed synthetic master-data fixture']);
-   sh.appendRow(row);SpreadsheetApp.flush();
-   const matched=sh.getRange(sh.getLastRow(),1,1,row.length).getValues()[0];
-   if(JSON.stringify(matched.map(String))!==JSON.stringify(row.map(String)))throw new Error('Stage 04 readback failed.');
+   const target=sh.getLastRow()+1;
+   SCHEMA[table].forEach((column,i)=>{if(/(_date|_id|_key|_version)$/.test(column))sh.getRange(target,i+1).setNumberFormat('@');});
+   sh.getRange(target,1,1,row.length).setValues([row]);SpreadsheetApp.flush();
+   const matched=sh.getRange(target,1,1,row.length).getValues()[0];
+   if(!stage04Matches_(table,matched,row))throw new Error('Stage 04 readback failed.');
    audit.appendRow([Utilities.getUuid(),new Date(),actor,'PILOT04_WRITE_VERIFIED',table,row[0],'',JSON.stringify(row),'Fixed synthetic master-data fixture']);
   }
   SpreadsheetApp.flush();
   return stage04Status();
  }finally{lock.releaseLock()}
+}
+
+function verifyStage04(){
+ const result=stage04Status();
+ console.log('STAGE 04A: missing '+result.missing+'; verified '+(14-result.missing)+' of 14 synthetic records.');
 }
