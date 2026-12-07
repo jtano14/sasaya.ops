@@ -15,3 +15,5 @@
 #close-dialog{margin:0}.dialog-tools .back-top{width:34px;height:34px;font-size:19px}
 #settlement-workspace{scroll-margin-top:20px}#settle-form input[readonly]{background:#f0f3f1;color:#4a5c55}
 @media print{.back-top,.dialog-tools{display:none!important}.invoice-sheet{min-height:0;height:auto;padding:2mm 3mm;font-size:9pt;break-inside:avoid}.invoice-sheet .invoice-head{margin-bottom:3mm}.invoice-sheet .invoice-line-items tbody tr:has(td:nth-child(2):not(:empty)) td{padding-top:2mm;padding-bottom:2mm}.invoice-sheet.choko .invoice-line-items tbody tr:has(td:nth-child(2):not(:empty)) td{padding-top:1mm;padding-bottom:1mm}.invoice-sheet .invoice-notes{min-height:25mm}.invoice-sheet .invoice-recipient{min-height:18mm}}
+
+.water-cycle{background:#f6faf8;border:1px solid var(--line);border-radius:10px;padding:14px;margin:0 0 14px}.water-cycle select{margin-bottom:4px}.water-cycle input:disabled{opacity:.6}

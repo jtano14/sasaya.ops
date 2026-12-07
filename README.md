@@ -35,3 +35,6 @@ Pending rules: future-month prepaid rent, shared room departure, management fee 
 - Utility tax is derived from gross, not added to it; Hikari inclusive amount unchanged. Invoice alignment and print styling revised; exact A4 output still requires physical verification.
 - Settlement register first; both verified electricity bills must cover the approved departure date and share identical usage periods. Ambiguous or missing bills block issuance. Demo issuance and settlement receipt/refund status are separate. Different meter periods need private reconciliation policy.
 - Arrow controls return to top of page or detail dialog. Public data remains fictional, session-only; actual contract amounts and contacts must be configured privately.
+
+## v0.4
+Choko water cycle indicator: the prior month decision, confirmed water amount and usage period are shown. The expected cycle is advisory, and the operator can confirm no bill, received bill, or delayed bill. Unconfirmed/deferred water is excluded from allocation; overlapping verified usage periods are rejected. Session-only demo; production history is pending private database integration.
