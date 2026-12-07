@@ -1,0 +1,114 @@
+/**
+ * SASAYA isolated pilot bootstrap. Run from the Apps Script editor only.
+ * Replace the placeholder locally with the dedicated account's email.
+ * No email, triggers, external calls, live invoices, or public endpoints.
+ */
+const OWNER = 'REPLACE_WITH_SASAYA_GOOGLE_EMAIL';
+const SCHEMA = {
+  Settings: ['key','value','description'],
+  Properties: ['property_id','name_ja','name_en','address','status'],
+  Units: ['unit_id','property_id','unit_label','area_m2','capacity','status'],
+  Parties: ['party_id','party_type','name_ja','name_kana','name_en','contact','billing_address','status'],
+  Contracts: ['contract_id','unit_id','billing_party_id','document_id','start_date','end_date','renewal_notice_date','rule_version','monthly_rent_yen','management_per_resident_yen','admission_fee_yen','status','approved_by','approved_at'],
+  Occupancy: ['occupancy_id','unit_id','resident_party_id','contract_id','start_date','end_date','status','source_event_id'],
+  BillingRules: ['rule_id','property_id','rule_version','effective_from','effective_to','rule_key','value','unit','approval_status','approved_by','approved_at','notes'],
+  UtilityBills: ['bill_id','property_id','utility_type','supplier','supplier_account','supplier_invoice_no','billing_month','period_start','period_end','usage','usage_unit','amount_yen','tax_yen','source_document_id','duplicate_key','status','approved_by','approved_at'],
+  UtilityAllocations: ['allocation_id','bill_id','unit_id','occupancy_id','billing_party_id','period_start','period_end','days','basis','rule_version','allocated_yen','company_share_yen','status','invoice_item_id'],
+  TenantEvents: ['event_id','unit_id','occupancy_id','event_type','reported_date','approved_date','received_date','correction_reason','source_document_id','status','approved_by','approved_at'],
+  Settlements: ['settlement_id','event_id','contract_id','party_id','status','rent_refund_yen','management_refund_yen','utility_due_yen','other_yen','net_yen','waiting_for_bill','invoice_id','approved_at','approved_by'],
+  Invoices: ['invoice_id','property_id','billing_party_id','invoice_type','billing_month','issue_date','due_date','status','total_yen','tax_yen','document_id','revision_of','approved_by','approved_at'],
+  InvoiceItems: ['invoice_item_id','invoice_id','charge_type','description_ja','period_start','period_end','amount_yen','tax_category','tax_yen','source_id','rule_version','duplicate_key'],
+  Payments: ['payment_id','party_id','received_date','amount_yen','bank_reference','source_document_id','status','approved_by','approved_at'],
+  PaymentMatches: ['match_id','payment_id','invoice_id','amount_yen','status','approved_at'],
+  Documents: ['document_id','property_id','document_type','drive_file_id','original_name','received_at','sha256','status','source'],
+  AuditLog: ['audit_id','timestamp','actor','operation','table','record_id','before_json','after_json','reason'],
+  ClosingRuns: ['run_id','property_id','billing_month','status','created_at','approved_at','approved_by','notes']
+};
+function assertOwner_(){
+  const email=Session.getEffectiveUser().getEmail().toLowerCase();
+  if(OWNER==='REPLACE_WITH_SASAYA_GOOGLE_EMAIL'||!email||email!==OWNER.toLowerCase()){
+    throw new Error('Set OWNER to the dedicated Sasaya Google account and run only while signed in as that account.');
+  }
+  return email;
+}
+function initializeSasaya(){
+  const actor=assertOwner_();
+  const lock=LockService.getScriptLock();lock.waitLock(30000);
+  try {
+    const p=PropertiesService.getScriptProperties();
+    const rootId=p.getProperty('ROOT_ID');
+    const root=rootId?DriveApp.getFolderById(rootId):DriveApp.createFolder('SASAYA Operations Center - PILOT');
+    if(!rootId)p.setProperty('ROOT_ID',root.getId());
+    const folders=['00 System Management','01 Management Database','02 BAMBOO','03 CHOKO','04 HIKARI','05 Management Reports','06 Accounting','07 Backups'];
+    const folderMap={};
+    folders.forEach(name=>folderMap[name]=ensureFolder_(root,name));
+    ['02 BAMBOO','03 CHOKO','04 HIKARI'].forEach(name=>['Contracts','Utility Bills','Tenant Movement Reports','Invoices','Settlements'].forEach(n=>ensureFolder_(folderMap[name],n)));
+    const dbId=p.getProperty('DB_ID');
+    const db=dbId?SpreadsheetApp.openById(dbId):SpreadsheetApp.create('SASAYA_Master_Database_PILOT');
+    if(!dbId)p.setProperty('DB_ID',db.getId());
+    db.setSpreadsheetTimeZone('Asia/Tokyo');
+    db.setSpreadsheetLocale('ja_JP');
+    DriveApp.getFileById(db.getId()).moveTo(folderMap['01 Management Database']);
+    Object.entries(SCHEMA).forEach(([name,columns])=>{
+      let sh=db.getSheetByName(name);
+      if(!sh)sh=db.insertSheet(name);
+      if(sh.getMaxColumns()<columns.length)sh.insertColumnsAfter(sh.getMaxColumns(),columns.length-sh.getMaxColumns());
+      if(sh.getLastRow()===0){
+        sh.getRange(1,1,1,columns.length).setValues([columns]).setFontWeight('bold').setBackground('#245647').setFontColor('#ffffff').setWrap(true);
+        sh.setFrozenRows(1);
+        sh.setColumnWidths(1,columns.length,150);
+        columns.forEach((c,i)=>{
+          if(/(_date|_month|_id|_key|_version)$/.test(c))sh.getRange(2,i+1,sh.getMaxRows()-1,1).setNumberFormat('@');
+          if(/_yen$/.test(c))sh.getRange(2,i+1,sh.getMaxRows()-1,1).setNumberFormat('#,##0');
+        });
+      } else {
+        const actual=sh.getRange(1,1,1,columns.length).getDisplayValues()[0];
+        if(JSON.stringify(actual)!==JSON.stringify(columns))throw new Error('Existing schema mismatch: '+name+'. No rows overwritten.');
+      }
+    });
+    seedIfEmpty_(db,'Settings',[
+      ['schema_version','0.1','Pilot schema; not a live financial system'],
+      ['environment','PILOT','No live data until access and calculation tests pass'],
+      ['currency','JPY','Integer yen'],
+      ['timezone','Asia/Tokyo','Japan local time'],
+      ['output_language','ja','Japanese only'],
+      ['issue_enabled','false','Do not issue live invoices'],
+      ['email_enabled','false','No automatic emails']
+    ]);
+    seedIfEmpty_(db,'Properties',[
+      ['BAM','バンブーカーサ','Bamboo','','PILOT'],
+      ['CHO','長光ビル','Choko','','PILOT'],
+      ['HIK','HIKARI','Hikari','','PILOT']
+    ]);
+    seedIfEmpty_(db,'Units',[
+      ...Array.from({length:15},(_,i)=>['BAM-'+(202+i),'BAM',String(202+i),'','','PILOT']),
+      ...Array.from({length:6},(_,i)=>['CHO-'+(i+1),'CHO','DEMO-'+(i+1),'','','PILOT']),
+      ['HIK-1','HIK','DEMO','','','PILOT']
+    ]);
+    const a=db.getSheetByName('AuditLog');
+    a.appendRow([Utilities.getUuid(),new Date(),actor,'INITIALIZE','Settings','schema_version','','0.1','Pilot initialization or verification']);
+    SpreadsheetApp.flush();
+    console.log('Database: '+db.getUrl());
+    console.log('Drive: '+root.getUrl());
+    console.log('Setup complete. No tenant records, live fees, triggers or email enabled.');
+    return {databaseUrl:db.getUrl(),folderUrl:root.getUrl(),tables:Object.keys(SCHEMA).length};
+  }finally{lock.releaseLock()}
+}
+function ensureFolder_(parent,name){
+  const matches=parent.getFoldersByName(name);
+  if(matches.hasNext()){const f=matches.next();if(matches.hasNext())throw new Error('Duplicate folder: '+name);return f}
+  return parent.createFolder(name);
+}
+function seedIfEmpty_(db,name,rows){
+  const sh=db.getSheetByName(name);
+  if(sh.getLastRow()===1)sh.getRange(2,1,rows.length,rows[0].length).setValues(rows);
+}
+function verifySasayaSetup(){
+  assertOwner_();
+  const id=PropertiesService.getScriptProperties().getProperty('DB_ID');
+  if(!id)throw new Error('Run initializeSasaya first.');
+  const db=SpreadsheetApp.openById(id);
+  const missing=Object.keys(SCHEMA).filter(n=>!db.getSheetByName(n));
+  if(missing.length)throw new Error('Missing tables: '+missing.join(', '));
+  console.log('Verified '+Object.keys(SCHEMA).length+' tables. '+db.getUrl());
+}
