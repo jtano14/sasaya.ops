@@ -210,17 +210,30 @@ function panel(){
   const area=document.createElement('div');area.style.marginTop='16px';
   const heading=document.createElement('h3');heading.textContent=T('架空データ編集テスト','Synthetic editing test');area.append(heading);
   const note=document.createElement('p');note.textContent=T('固定の架空データのみ変更可能。契約日付の修正テストであり、正式な契約更新や入金処理ではありません。','Only fixed fictional values can be changed. Date correction and payment confirmation tests are not formal contract renewal or bank payment processing.');area.append(note);
-  function editRow(tableName,r,label,variant,details){
-   const line=document.createElement('div');line.className='row';line.style.marginBottom='8px';
-   const description=document.createElement('div');description.textContent=label+' | '+details;line.append(description);
-   const btn=document.createElement('button');btn.className='secondary';btn.textContent=variant?T('元に戻す','Restore original'):T('テスト変更','Apply test change');btn.disabled=busy;btn.onclick=()=>runEdit(tableName,r[0],1-variant,variant);line.append(btn);area.append(line);
+  function editTable(title,headers,widths,items){
+   const subtitle=document.createElement('h4');subtitle.textContent=title;subtitle.style.margin='20px 0 8px';area.append(subtitle);
+   const wrap=document.createElement('div');wrap.className='table-wrap';wrap.style.overflowX='auto';
+   const tbl=document.createElement('table');tbl.style.width='100%';tbl.style.tableLayout='fixed';tbl.style.minWidth='740px';
+   const cols=document.createElement('colgroup');widths.forEach(w=>{const col=document.createElement('col');col.style.width=w;cols.append(col)});tbl.append(cols);
+   const head=tbl.createTHead().insertRow();
+   [...headers,T('操作','Action')].forEach((label,i)=>{const cell=document.createElement('th');cell.textContent=label;cell.scope='col';if(i===headers.length)cell.style.textAlign='right';head.append(cell)});
+   const body=tbl.createTBody();
+   items.forEach(item=>{
+    const row=body.insertRow();
+    item.cells.forEach((value,i)=>{const cell=row.insertCell();cell.textContent=value;cell.style.overflowWrap='anywhere';cell.style.verticalAlign='middle';if(item.align?.[i])cell.style.textAlign=item.align[i];if(item.colors?.[i]){cell.style.color=item.colors[i];cell.style.fontWeight='600'}});
+    const action=row.insertCell();action.style.textAlign='right';action.style.verticalAlign='middle';
+    const btn=document.createElement('button');btn.className='secondary';btn.style.whiteSpace='nowrap';btn.textContent=item.variant?T('元に戻す','Restore original'):T('テスト変更','Apply test change');btn.disabled=busy;btn.onclick=()=>runEdit(item.table,item.record[0],1-item.variant,item.variant);action.append(btn);
+   });
+   wrap.append(tbl);area.append(wrap);
   }
-  for(const p of records.Parties)editRow('Parties',p,p[state.lang==='ja'?2:4],p[5]==='SYNTHETIC CONTACT'?1:0,[p[5],p[6]].filter(Boolean).join(' / ')||T('連絡先未登録','No contact'));
-  for(const c of records.Contracts){
+  const roomForParty=p=>records.Occupancy.find(o=>o[2]===p[0])?.[1]||'—';
+  editTable(T('入居者情報','Resident information'),[T('部屋','Room'),T('入居者名','Resident name'),T('連絡先','Contact'),T('電話番号','Phone')],['12%','32%','19%','17%','20%'],records.Parties.map(p=>({table:'Parties',record:p,variant:p[5]==='SYNTHETIC CONTACT'?1:0,cells:[roomForParty(p),p[state.lang==='ja'?2:4],p[5]||'—',p[6]||'—']})));
+  editTable(T('契約日付・更新通知','Contract dates & renewal notices'),[T('部屋','Room'),T('契約満了','Expiry'),T('残日数','Days remaining'),T('更新通知日','Renewal notice')],['12%','23%','23%','22%','20%'],records.Contracts.map(c=>{
    const days=Math.round((Date.parse(c[5]+'T00:00:00Z')-Date.parse(new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Tokyo'})+'T00:00:00Z'))/86400000);
-   editRow('Contracts',c,c[1],c[5]==='2027-12-31'?1:0,c[5]+' | '+days+T('日',' days remaining')+' | '+c[6]);
-  }
-  for(const r of records.MoveInCharges)editRow('MoveInCharges',r,r[1].replace('PILOT04-','')+' '+r[2],r[6]==='PILOT_CONFIRMED'?1:0,yen(r[3])+' | '+(r[6]==='PILOT_CONFIRMED'?T('確認済','Confirmed'):T('未確認','Unconfirmed')));
+   return {table:'Contracts',record:c,variant:c[5]==='2027-12-31'?1:0,cells:[c[1],c[5],String(days),c[6]],colors:{2:days<=45?'#b42318':'#245647'},align:{2:'center'}};
+  }));
+  const chargeLabels={REGISTRATION:T('登録料','Registration fee'),ADVANCE_RENT:T('前受家賃','Advance rent'),ADVANCE_MANAGEMENT:T('前受共益費','Advance management fee')};
+  editTable(T('入居時費用・入金確認','Move-in charges & payment confirmation'),[T('部屋','Room'),T('費用区分','Charge type'),T('金額','Amount'),T('入金状況','Payment status')],['12%','32%','19%','17%','20%'],records.MoveInCharges.map(r=>({table:'MoveInCharges',record:r,variant:r[6]==='PILOT_CONFIRMED'?1:0,cells:[records.Contracts.find(c=>c[0]===r[1])?.[1]||'—',chargeLabels[r[2]]||r[2],yen(r[3]),r[6]==='PILOT_CONFIRMED'?T('確認済','Confirmed'):T('未確認','Unconfirmed')],align:{2:'right'},colors:{3:r[6]==='PILOT_CONFIRMED'?'#245647':'#8b5708'}})));
   section.append(area);
  }
  view.prepend(section);$('s04-load').disabled=busy;$('s04-seed').disabled=busy||!data||failed||data.missing===0;
