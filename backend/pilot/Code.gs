@@ -216,8 +216,8 @@ function stage04Inspect_(db){
   found[table]=[];
   for(const fixture of fixtures){
    const hits=rows.filter(r=>r[0]===fixture[0]);
-   if(hits.length>1||hits.length===1&&!stage04Matches_(table,hits[0],fixture))throw new Error('Stage 04 fixture conflict: '+table);
-   if(hits.length)found[table].push(fixture.slice());else missing.push({table,row:fixture});
+   if(hits.length>1||hits.length===1&&!stage04Allowed_(table,hits[0],fixture))throw new Error('Stage 04 fixture conflict: '+table);
+   if(hits.length)found[table].push(stage04Normalize_(table,hits[0]).map((v,i)=>typeof fixture[i]==='number'?Number(v):v));else missing.push({table,row:fixture});
   }
  }
  const units=db.getSheetByName('Units').getDataRange().getDisplayValues().slice(1);
@@ -254,4 +254,44 @@ function stage04Seed(){
 function verifyStage04(){
  const result=stage04Status();
  console.log('STAGE 04A: missing '+result.missing+'; verified '+(14-result.missing)+' of 14 synthetic records.');
+}
+
+/** Stage 04B: bounded synthetic edits only; no real names, addresses or phone numbers. */
+function stage04Options_(table,base){
+ const variants=[base.slice()];
+ if(table==='Parties'){
+  const alt=base.slice();alt[2]=base[2]+'（修正）';alt[4]=base[4]+' (edited)';alt[5]='SYNTHETIC CONTACT';alt[6]='TEST-PHONE';variants.push(alt);
+ }
+ if(table==='Contracts'){
+  const alt=base.slice();alt[5]='2027-12-31';alt[6]='2027-12-01';variants.push(alt);
+ }
+ if(table==='MoveInCharges'){
+  const alt=base.slice();alt[6]='PILOT_CONFIRMED';variants.push(alt);
+ }
+ return variants;
+}
+function stage04Allowed_(table,actual,base){
+ return stage04Options_(table,base).some(row=>stage04Matches_(table,actual,row));
+}
+function stage04Edit(table,id,variant,expected){
+ const actor=assertOwner_();
+ if(!['Parties','Contracts','MoveInCharges'].includes(table)||![0,1].includes(variant)||![0,1].includes(expected))throw new Error('Invalid synthetic edit.');
+ const base=stage04Rows_()[table].find(r=>r[0]===id);
+ if(!base)throw new Error('Invalid synthetic record.');
+ const lock=LockService.getScriptLock();lock.waitLock(30000);
+ try{
+  const db=pilotDatabase_(), state=stage04Inspect_(db);
+  if(state.missing.length)throw new Error('Complete Stage 04A first.');
+  const sh=db.getSheetByName(table), rows=sh.getRange(2,1,sh.getLastRow()-1,base.length).getValues();
+  const index=rows.findIndex(r=>r[0]===id), options=stage04Options_(table,base);
+  if(index<0||!stage04Matches_(table,rows[index],options[expected]))throw new Error('Record changed; reload.');
+  if(variant===expected)return stage04Status();
+  const before=options[expected], after=options[variant], audit=db.getSheetByName('AuditLog');
+  audit.appendRow([Utilities.getUuid(),new Date(),actor,'PILOT04B_EDIT_INTENT',table,id,JSON.stringify(before),JSON.stringify(after),'Synthetic edit test']);
+  SCHEMA[table].forEach((column,i)=>{if(/(_date|_id|_key|_version)$/.test(column)||column==='phone')sh.getRange(index+2,i+1).setNumberFormat('@');});
+  sh.getRange(index+2,1,1,base.length).setValues([after]);SpreadsheetApp.flush();
+  if(!stage04Matches_(table,sh.getRange(index+2,1,1,base.length).getValues()[0],after))throw new Error('Edit readback failed.');
+  audit.appendRow([Utilities.getUuid(),new Date(),actor,'PILOT04B_EDIT_VERIFIED',table,id,JSON.stringify(before),JSON.stringify(after),'Synthetic edit test']);
+  SpreadsheetApp.flush();return stage04Status();
+ }finally{lock.releaseLock()}
 }
