@@ -348,3 +348,149 @@ function stage04HistorySeed(){
   SpreadsheetApp.flush();return stage04HistoryStatus();
  }finally{lock.releaseLock()}
 }
+
+/** Stage 05: owner-only archive rehearsal. No live uploads, invoice issuance or email. */
+const ST05_PROPERTIES = {BAM:'02 BAMBOO',CHO:'03 CHOKO',HIK:'04 HIKARI'};
+const ST05_CATEGORIES = {CONTRACT:'Contracts',ELECTRICITY:'Utility Bills',WATER:'Utility Bills',INVOICE:'Invoices',DEPARTURE:'Tenant Movement Reports',SETTLEMENT:'Settlements'};
+const ST05_MONTHS = ['2026-09','2026-10','2026-11','2026-12'];
+function stage05Fiscal_(month){
+ if(typeof month!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw new Error('Invalid billing month.');
+ const [y,m]=month.split('-').map(Number);return 'FY'+(m>=9?y:y-1);
+}
+function stage05Path_(p,type,month,room){
+ if(!Object.prototype.hasOwnProperty.call(ST05_PROPERTIES,p)||!Object.prototype.hasOwnProperty.call(ST05_CATEGORIES,type))throw new Error('Invalid archive category.');
+ const fy=stage05Fiscal_(month), base=[ST05_PROPERTIES[p],ST05_CATEGORIES[type]];
+ if(type==='CONTRACT'){
+  if(typeof room!=='string'||!/^[A-Z0-9-]{1,30}$/.test(room))throw new Error('Invalid room/account.');
+  return base.concat(room);
+ }
+ if(type==='SETTLEMENT'||type==='DEPARTURE'){
+  if(typeof room!=='string'||!/^[A-Z0-9-]{1,30}$/.test(room))throw new Error('Invalid room/account.');
+  return base.concat(fy,month,room);
+ }
+ return base.concat(fy,month,...(type==='ELECTRICITY'||type==='WATER'?[type==='WATER'?'Water':'Electricity']:[]));
+}
+function stage05Private_(f){
+ const actor=assertOwner_(),owner=f.getOwner();
+ if(f.isTrashed()||!owner||String(owner.getEmail()).toLowerCase()!==actor||f.getSharingAccess()!==DriveApp.Access.PRIVATE||
+   [...f.getEditors(),...f.getViewers()].some(u=>String(u.getEmail()).toLowerCase()!==actor))
+   throw new Error('Archive access check failed. Ask management to verify sharing; nothing is shared by this script.');
+ return f;
+}
+function stage05Root_(db){
+ const id=PropertiesService.getScriptProperties().getProperty('ROOT_ID');
+ if(!id)throw new Error('Existing archive root not found.');
+ const root=stage05Private_(DriveApp.getFolderById(id));
+ if(root.getName()!=='SASAYA Operations Center - PILOT'||db.getName()!=='SASAYA_Master_Database_PILOT')throw new Error('Wrong pilot environment.');
+ const dbFolder=stage05Folder_(root,['01 Management Database'],false);
+ if(!dbFolder)throw new Error('Existing database folder not found.');
+ stage05Parent_(stage05Private_(DriveApp.getFileById(db.getId())),dbFolder);
+ return root;
+}
+function stage05Parent_(item,folder){
+ const it=item.getParents();
+ if(!it.hasNext()||it.next().getId()!==folder.getId()||it.hasNext())throw new Error('Unexpected archive file location.');
+}
+function stage05Folder_(root,path,create){
+ let f=root;
+ for(const name of path){
+  const it=f.getFoldersByName(name);
+  if(!it.hasNext()){if(!create)return null;f=stage05Private_(f.createFolder(name));}
+  else {f=stage05Private_(it.next());if(it.hasNext())throw new Error('Duplicate folder name. Review archive.');}
+ }
+ return f;
+}
+function stage05Fixtures_(){
+ return [
+  {id:'PILOT05-CONTRACT',p:'BAM',type:'CONTRACT',month:'2026-09',room:'BAM-202'},
+  {id:'PILOT05-ELECTRIC',p:'BAM',type:'ELECTRICITY',month:'2026-10',room:''},
+  {id:'PILOT05-WATER',p:'CHO',type:'WATER',month:'2026-10',room:''},
+  {id:'PILOT05-INVOICE',p:'HIK',type:'INVOICE',month:'2026-11',room:'HIK-1'},
+  {id:'PILOT05-DEPARTURE',p:'BAM',type:'DEPARTURE',month:'2026-11',room:'BAM-214'},
+  {id:'PILOT05-SETTLEMENT',p:'BAM',type:'SETTLEMENT',month:'2026-12',room:'BAM-214'}
+ ].map(x=>({...x,name:x.id+'_'+x.month+'.pdf'}));
+}
+// ASCII-only PDF with a correct byte-offset cross-reference table. No sensitive information or amounts.
+function stage05Pdf_(x){
+ const lines=['SASAYA - SYNTHETIC TEST ONLY',x.id+' / '+x.p+' / '+x.type,x.month+' / '+(x.room||'Building'),'NOT A CONTRACT OR INVOICE. DO NOT ISSUE.'];
+ const stream='BT /F1 16 Tf 50 780 Td '+lines.map((s,i)=>(i?'0 -30 Td ':'')+'('+s+') Tj').join(' ')+' ET\n';
+ const objs=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>','<< /Length '+stream.length+' >>\nstream\n'+stream+'endstream'];
+ let pdf='%PDF-1.4\n',offsets=[0];
+ objs.forEach((o,i)=>{offsets.push(pdf.length);pdf+=(i+1)+' 0 obj\n'+o+'\nendobj\n';});
+ const xref=pdf.length;
+ pdf+='xref\n0 '+offsets.length+'\n0000000000 65535 f \n'+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';
+ return Utilities.newBlob(pdf,'application/pdf',x.name);
+}
+function stage05Hash_(blob){
+ return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,blob.getBytes()).map(b=>((b+256)%256).toString(16).padStart(2,'0')).join('');
+}
+function stage05TestFolder_(root,x,create){
+ return stage05Folder_(root,['00 System Management','Stage05 Synthetic Archive'].concat(stage05Path_(x.p,x.type,x.month,x.room)),create);
+}
+function stage05FindFile_(folder,x,hash){
+ if(!folder)return null;
+ const it=folder.getFilesByName(x.name);
+ if(!it.hasNext())return null;
+ const file=stage05Private_(it.next());
+ if(it.hasNext()||file.getMimeType()!=='application/pdf'||file.getSize()>100000||stage05Hash_(file.getBlob())!==hash)throw new Error('Synthetic PDF conflict; no overwrite.');
+ stage05Parent_(file,folder);return file;
+}
+function stage05Inspect_(db,root){
+ const sh=db.getSheetByName('Documents'),rows=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,SCHEMA.Documents.length).getDisplayValues():[];
+ const result=[];
+ for(const x of stage05Fixtures_()){
+  const hash=stage05Hash_(stage05Pdf_(x)),folder=stage05TestFolder_(root,x,false),file=stage05FindFile_(folder,x,hash);
+  const hits=rows.filter(r=>r[0]===x.id);
+  if(hits.length>1||rows.some(r=>r[0]!==x.id&&(r[6]===hash||(file&&r[3]===file.getId()))))throw new Error('Duplicate document conflict.');
+  if(hits.length){
+   const r=hits[0];
+   if(!file||r[1]!==x.p||r[2]!==x.type||r[3]!==file.getId()||r[4]!==x.name||!r[5]||r[6]!==hash||r[7]!=='PILOT_TEST'||r[8]!=='STAGE05_SYNTHETIC')throw new Error('Document index/file mismatch.');
+  }
+  result.push({x,hash,file,registered:!!hits.length});
+ }
+ return result;
+}
+function stage05Migration_(root,create){
+ const base=['08 Incoming Documents','FY2026 Historical Migration'], parent=stage05Folder_(root,base,create),groups=[];
+ for(const p of Object.keys(ST05_PROPERTIES)){
+  const property=ST05_PROPERTIES[p].slice(3);
+  for(const month of ST05_MONTHS){
+   const f=parent?stage05Folder_(parent,[property,month],create):null;
+   groups.push({property:p,month,ready:!!f,url:f?f.getUrl():''});
+  }
+ }
+ return {url:parent?parent.getUrl():'',groups};
+}
+function stage05Status(){
+ const db=pilotDatabase_(),root=stage05Root_(db),list=stage05Inspect_(db,root);
+ const migration=stage05Migration_(root,false);
+ return {databaseUrl:db.getUrl(),archiveUrl:root.getUrl(),migration,missing:list.filter(r=>!r.registered).length,
+ documents:list.filter(r=>r.registered).map(r=>({id:r.x.id,property:r.x.p,type:r.x.type,month:r.x.month,room:r.x.room,name:r.x.name,url:r.file.getUrl()}))};
+}
+function stage05SetupMigration(){
+ assertOwner_();const lock=LockService.getScriptLock();lock.waitLock(30000);
+ try{const db=pilotDatabase_(),root=stage05Root_(db);stage05Migration_(root,true);return stage05Status();}finally{lock.releaseLock();}
+}
+function stage05Seed(){
+ const actor=assertOwner_(),lock=LockService.getScriptLock();lock.waitLock(30000);
+ try{
+  const db=pilotDatabase_(),root=stage05Root_(db),list=stage05Inspect_(db,root),audit=db.getSheetByName('AuditLog'),sh=db.getSheetByName('Documents');
+  for(const item of list){
+   if(item.registered)continue;
+   const x=item.x,folder=stage05TestFolder_(root,x,true);
+   audit.appendRow([Utilities.getUuid(),new Date(),actor,'PILOT05_DOCUMENT_INTENT','Documents',x.id,'',x.name,'Synthetic archive test only']);
+   let file=stage05FindFile_(folder,x,item.hash);
+   if(!file){file=stage05Private_(folder.createFile(stage05Pdf_(x)));file=stage05FindFile_(folder,x,item.hash);if(!file)throw new Error('PDF verification failed.');}
+   const current=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,SCHEMA.Documents.length).getDisplayValues():[];
+   if(current.some(r=>r[0]===x.id||r[3]===file.getId()||r[6]===item.hash))throw new Error('Duplicate index; reload.');
+   const row=[x.id,x.p,x.type,file.getId(),x.name,new Date().toISOString(),item.hash,'PILOT_TEST','STAGE05_SYNTHETIC'];
+   const target=sh.getLastRow()+1;sh.getRange(target,1,1,row.length).setNumberFormat('@').setValues([row]);SpreadsheetApp.flush();
+   if(JSON.stringify(sh.getRange(target,1,1,row.length).getDisplayValues()[0])!==JSON.stringify(row))throw new Error('Document readback failed.');
+   audit.appendRow([Utilities.getUuid(),new Date(),actor,'PILOT05_DOCUMENT_VERIFIED','Documents',x.id,'',JSON.stringify(row),'Synthetic archive test only']);
+  }
+  SpreadsheetApp.flush();return stage05Status();
+ }finally{lock.releaseLock();}
+}
+function verifyStage05(){
+ const r=stage05Status();console.log('STAGE 05: '+r.documents.length+' verified synthetic PDFs; '+r.missing+' missing; '+r.migration.groups.filter(g=>g.ready).length+' / 12 migration folders ready.');
+}
