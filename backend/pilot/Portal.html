@@ -268,4 +268,48 @@ function historyPanel(){
 }
 function run(write){busy=true;error=false;render();const done=r=>{result=r;busy=false;render()},fail=()=>{result=null;busy=false;error=true;render()};if(typeof google==='undefined'||!google.script?.run){fail();return}const rpc=google.script.run.withSuccessHandler(done).withFailureHandler(fail);if(write)rpc.stage04HistorySeed();else rpc.stage04HistoryStatus()}
 render=()=>{previous();historyPanel();$('notice').textContent=T('非公開パイロット：架空データのみ。実際の個人情報は入力しないでください。','Private pilot: synthetic data only. Do not enter real personal information.')};render();
-})();</script></body></html>
+})();</script><script>
+(function(){
+ let data=null,busy=false,failed=false,docType='all',docMonth='all',query='';
+ const previous=render;
+ const labels={CONTRACT:['契約書','Contract'],ELECTRICITY:['電気料金','Electricity'],WATER:['水道料金','Water'],INVOICE:['請求書','Invoice'],DEPARTURE:['退去報告書','Departure report'],SETTLEMENT:['精算書','Settlement']};
+ const typeLabel=k=>labels[k]?T(...labels[k]):k;
+ function link(url,label){
+  if(typeof url!=='string'||!/^https:\/\/(?:drive|docs)\.google\.com\//.test(url))return '—';
+  return '<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer" style="display:inline-block;border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--ink);font-weight:600;text-decoration:none;background:white">'+esc(label)+'</a>';
+ }
+ function panel(){
+  if(state.page!=='documents')return;
+  const view=$('view');
+  view.innerHTML=header('書類管理','Documents','非公開パイロット：架空PDFのみ。実際の書類は登録しないでください。','Private pilot: synthetic PDFs only. Do not register real documents.');
+  const section=document.createElement('section');section.className='card';
+  section.innerHTML='<h3>'+T('書類保管庫・データベース','Document archive & database')+'</h3><p class="muted">'+T('管理者専用。書類はGoogle Driveで開き、PDFビューアから印刷できます。','Owner only. Open PDFs in Google Drive and print from the PDF viewer.')+'</p><div class="actions" id="s05-links">'+(data?link(data.archiveUrl,T('保管庫を開く','Open document archive'))+' '+link(data.databaseUrl,T('データベースを開く','Open master database')):'')+'</div><p role="status">'+(busy?T('処理中…','Working…'):failed?T('接続・権限・書類の照合エラー。再読込してください。','Connection, access or document verification error. Reload.'):data?T('照合済みPDF: ','Verified PDFs: ')+data.documents.length+' / 6 | '+T('未登録: ','Missing records: ')+data.missing:T('未読込','Not loaded'))+'</p><div class="actions"><button class="secondary" id="s05-load">'+T('再読込','Reload archive')+'</button> <button class="primary" id="s05-seed">'+T('架空PDFを登録','Register synthetic PDFs')+'</button></div>';
+  view.append(section);
+  $('s05-load').disabled=busy;$('s05-seed').disabled=busy||!data||failed||!data.missing;
+  $('s05-load').onclick=()=>run('stage05Status');$('s05-seed').onclick=()=>run('stage05Seed');
+  if(!data)return;
+  const register=document.createElement('section');register.className='card';
+  register.innerHTML='<h3>'+T('書類台帳（架空）','Document register (synthetic)')+'</h3><div class="filters"><div><label for="s05-type">'+T('書類区分','Document type')+'</label><select id="s05-type"><option value="all">'+T('全種類','All types')+'</option>'+Object.keys(labels).map(k=>'<option value="'+k+'">'+esc(typeLabel(k))+'</option>').join('')+'</select></div><div><label for="s05-month">'+T('対象月','Period')+'</label><select id="s05-month"><option value="all">'+T('全期間','All months')+'</option>'+['2026-09','2026-10','2026-11','2026-12'].map(m=>'<option value="'+m+'">'+m+'</option>').join('')+'</select></div><div><label for="s05-query">'+T('検索','Search')+'</label><input id="s05-query" placeholder="'+T('部屋・書類ID・ファイル名','Room, document ID, filename')+'" value="'+esc(query)+'"></div></div><div id="s05-results"></div>';
+  view.append(register);
+  $('s05-type').value=docType;$('s05-month').value=docMonth;
+  function refreshList(){
+   const q=query.trim().toLowerCase();
+   const list=data.documents.filter(d=>selected(d.property)&&(docType==='all'||docType===d.type)&&(docMonth==='all'||docMonth===d.month)&&(!q||[d.room,d.id,d.name,d.month,name(d.property),typeLabel(d.type)].join(' ').toLowerCase().includes(q)));
+   $('s05-results').innerHTML=list.length?table([T('物件','Property'),T('書類区分','Document type'),T('対象月','Period'),T('部屋・区画','Room/account'),T('ファイル','File'),T('操作','Action')],list.map(d=>[esc(name(d.property)),esc(typeLabel(d.type)),esc(d.month),esc(d.room||'—'),esc(d.name),link(d.url,T('PDF閲覧・印刷','View / print PDF'))])):empty('該当書類なし','No matching documents');
+  }
+  $('s05-type').onchange=e=>{docType=e.target.value;refreshList()};$('s05-month').onchange=e=>{docMonth=e.target.value;refreshList()};$('s05-query').oninput=e=>{query=e.target.value;refreshList()};refreshList();
+  const migration=document.createElement('section');migration.className='card';
+  const ready=data.migration.groups.filter(g=>g.ready).length;
+  migration.innerHTML='<h3>'+T('FY2026 過去資料移行準備','FY2026 historical migration staging')+'</h3><p class="muted">'+T('2026年9～12月。フォルダ準備のみ。実データ取込は未実装です。アクセス検証完了まで個人情報を入れないでください。','September–December 2026. Folder preparation only. No real-data import yet; do not upload personal information until access verification.')+'</p><p>'+ready+' / 12 '+T('フォルダ準備済み','folders ready')+'</p><div class="actions">'+(data.migration.url?link(data.migration.url,T('移行フォルダを開く','Open migration folder')):'')+' <button id="s05-setup" class="secondary">'+T('移行フォルダを準備','Prepare migration folders')+'</button></div>'+table([T('物件','Property'),T('対象月','Month'),T('フォルダ','Folder')],data.migration.groups.filter(g=>selected(g.property)).map(g=>[esc(name(g.property)),esc(g.month),g.ready?link(g.url,T('開く','Open')):T('未作成','Not created')]));
+  view.append(migration);$('s05-setup').disabled=busy||ready===12;$('s05-setup').onclick=()=>run('stage05SetupMigration');
+ }
+ function run(method){
+  busy=true;failed=false;render();
+  const done=r=>{data=r;busy=false;render()},fail=()=>{data=null;busy=false;failed=true;render()};
+  if(typeof google==='undefined'||!google.script?.run){fail();return;}
+  const rpc=google.script.run.withSuccessHandler(done).withFailureHandler(fail);
+  if(method==='stage05Seed')rpc.stage05Seed();else if(method==='stage05SetupMigration')rpc.stage05SetupMigration();else rpc.stage05Status();
+ }
+ render=()=>{previous();panel();};render();
+})();
+</script></body></html>
