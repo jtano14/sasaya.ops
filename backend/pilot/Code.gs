@@ -597,3 +597,192 @@ function stage07Report(){
   })};
 }
 function verifyStage07(){const r=stage07Report();console.log(r.configured?'STAGE07 READY: '+r.rows.length+' aggregate rows (read only).':'STAGE07: configure REVIEW_DB_ID in script properties.');}
+
+/** Stage 08A: private read-only migration registry. All source data stays in Drive. */
+const S08_HEADERS = {
+  "REVIEW_Bamboo": [
+    "Source row",
+    "Room",
+    "Residents (source)",
+    "Move-in date",
+    "Contract date",
+    "Expiry",
+    "Legacy reminder",
+    "Monthly rent JPY",
+    "Management total JPY",
+    "Registration JPY",
+    "Departure date",
+    "Tenant 1",
+    "Tenant 2",
+    "Kana 1",
+    "Kana 2",
+    "Phone 1",
+    "Phone 2",
+    "Contact",
+    "Contact phone 1",
+    "Contact phone 2",
+    "Snapshot / history",
+    "Review flag",
+    "Source workbook"
+  ],
+  "REVIEW_Choko": [
+    "Source row",
+    "Legacy account no",
+    "Name",
+    "Legacy unit label",
+    "Address 1",
+    "Address 2",
+    "Area m2",
+    "Original allocation ratio",
+    "Account key",
+    "Review flag",
+    "Source"
+  ],
+  "REVIEW_MoveInCollections": [
+    "Room",
+    "Move-in date (legacy)",
+    "Registration amount JPY (legacy)",
+    "Registration status",
+    "Initial rent JPY",
+    "Initial common fee JPY",
+    "Initial rent status",
+    "Initial common fee status",
+    "Receipt date",
+    "Evidence / review note",
+    "Next month advance JPY (source)",
+    "Fee evidence total JPY (candidate)"
+  ],
+  "REVIEW_ContractEvidence": [
+    "Room",
+    "Contract start (p1)",
+    "Contract expiry (p1)",
+    "Signature date (p2)",
+    "Residents",
+    "Rent / month JPY",
+    "Common / month JPY",
+    "Registration JPY",
+    "Resident phone candidate",
+    "Emergency contact candidate",
+    "Emergency phone candidate",
+    "Relationship candidate",
+    "Review note",
+    "Private original",
+    "Approval"
+  ],
+  "REVIEW_FeeEvidence": [
+    "Room",
+    "Document / legacy move-in date",
+    "Days per source",
+    "Registration JPY",
+    "Initial rent JPY",
+    "Initial common JPY",
+    "Next month combined JPY",
+    "Printed total JPY",
+    "Reconciled candidate JPY",
+    "Collection status",
+    "Review note",
+    "Private original",
+    "Approval"
+  ],
+  "REVIEW_Status": [
+    "項目 / Item",
+    "内容 / Details"
+  ],
+  "REVIEW_InvoicePDF": [
+    "billing_cycle",
+    "property",
+    "issue_date_printed",
+    "page",
+    "account_or_room",
+    "gross_yen_printed",
+    "tax_yen_printed_if_verified",
+    "classification",
+    "source_file",
+    "source_drive_id",
+    "review_status"
+  ]
+};
+function stage08ReviewBook_(){
+  assertOwner_();
+  const p=PropertiesService.getScriptProperties(), id=p.getProperty('REVIEW_DB_ID');
+  if(!id||id===p.getProperty('DB_ID'))throw new Error('Separate review database required.');
+  const db=SpreadsheetApp.openById(id), sh=db.getSheetByName('Settings');
+  if(!sh||sh.getLastRow()>100)throw new Error('Review settings unavailable.');
+  const rows=sh.getRange(1,1,sh.getLastRow(),2).getDisplayValues(), s={};
+  if(rows[0][0]!=='key'||rows[0][1]!=='value')throw new Error('Settings schema mismatch.');
+  for(const r of rows.slice(1)){const k=r[0].trim();if(!k)continue;if(Object.prototype.hasOwnProperty.call(s,k))throw new Error('Duplicate review setting.');s[k]=String(r[1]).trim().toLowerCase();}
+  if(s.environment!=='migration_review'||s.issue_enabled!=='false'||s.email_enabled!=='false')throw new Error('Review safety settings not confirmed.');
+  return db;
+}
+function stage08Rows_(db,name){
+  const sh=db.getSheetByName(name), h=S08_HEADERS[name]; 
+  if(!sh||!h||sh.getLastRow()<1||sh.getLastRow()>1500||JSON.stringify(sh.getRange(1,1,1,h.length).getDisplayValues()[0])!==JSON.stringify(h))throw new Error('Review schema mismatch: '+name);
+  return sh.getLastRow()===1?[]:sh.getRange(2,1,sh.getLastRow()-1,h.length).getValues().filter(r=>r.some(v=>v!==''&&v!==null));
+}
+function stage08Date_(v){
+  if(v instanceof Date)v=Utilities.formatDate(v,'Asia/Tokyo','yyyy-MM-dd');
+  const s=String(v||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return null;
+  const d=new Date(s+'T00:00:00Z');return !isNaN(d)&&d.toISOString().slice(0,10)===s?s:null;
+}
+function stage08Money_(v){if(v===''||v===null||v===undefined)return null;const n=Number(v);return Number.isSafeInteger(n)&&n>=0?n:null;}
+function stage08Link_(v){const m=String(v||'').match(/^https:\/\/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]{10,})\/view(?:\?[^#]*)?$/);return m?'https://drive.google.com/file/d/'+m[1]+'/view':null;}
+function stage08Room_(v){return /^\d{1,6}$/.test(String(v))?String(v):null;}
+function stage08Registry_(){
+  const db=stage08ReviewBook_(), read=n=>stage08Rows_(db,n), asText=v=>String(v??'').trim(), amount=stage08Money_, date=stage08Date_;
+  const idx=(rows,col,filter)=>{const m=new Map();for(const r of rows){if(filter&&!filter(r))continue;const k=stage08Room_(r[col]);if(!k)throw new Error('Invalid room key.');if(m.has(k))throw new Error('Duplicate room key in review data.');m.set(k,r);}return m;};
+  const bamboo=read('REVIEW_Bamboo'), evidence=idx(read('REVIEW_ContractEvidence'),0), fees=idx(read('REVIEW_FeeEvidence'),0),
+    collections=idx(read('REVIEW_MoveInCollections'),0,r=>!!stage08Room_(r[0]));
+  const current=idx(bamboo,1,r=>r[20]==='CURRENT_SNAPSHOT');
+  if(bamboo.some(r=>!['CURRENT_SNAPSHOT','DEPARTED_FY2026'].includes(r[20])))throw new Error('Unrecognized occupancy status.');
+  if(!current.size)throw new Error('No occupancy snapshot found.');
+  const status=read('REVIEW_Status').find(r=>r[0]==='Snapshot'), snapshot=date(asText(status?.[1]).match(/\d{4}-\d{2}-\d{2}/)?.[0]), today=Utilities.formatDate(new Date(),'Asia/Tokyo','yyyy-MM-dd');
+  if(!snapshot)throw new Error('Snapshot date not confirmed.');
+  const rooms=[...current].map(([room,r])=>{
+    const count=amount(r[2]);if(count===null||count>20)throw new Error('Invalid resident count.');
+    const names=[asText(r[11]),asText(r[12])].filter(Boolean), c=evidence.get(room), f=fees.get(room), p=collections.get(room), flags=[];
+    if(names.length!==count)flags.push('RESIDENT_COUNT_MISMATCH');
+    if(count&&!c)flags.push('CONTRACT_MISSING');
+    if(!count&&(c||f||p))flags.push('VACANCY_EVIDENCE_CONFLICT');
+    const start=date(c?.[1]), expiry=date(c?.[2]), signature=date(c?.[3]), rent=amount(c?.[5]), management=amount(c?.[6]), registration=amount(c?.[7]);
+    const checked=!!c&&!!start&&!!expiry&&start<=expiry&&start===date(r[4])&&expiry===date(r[5])&&count===amount(c[4])&&rent!==null&&management!==null&&registration!==null&&rent===amount(r[7])&&management===amount(r[8])&&registration===amount(r[9])&&asText(c[14]).startsWith('TERM_CHECKED');
+    if(c&&!checked)flags.push('TERM_CONFLICT');
+    if(c&&!stage08Link_(c[13]))flags.push('CONTRACT_PDF_MISSING');
+    if(count)flags.push('CONTACT_REVIEW');
+    if(count&&!f)flags.push('FEE_EVIDENCE_MISSING');
+    const fee=f?{date:date(f[1]),registration:amount(f[3]),rent:amount(f[4]),management:amount(f[5]),advance:amount(f[6]),printed:amount(f[7]),total:amount(f[8]),status:asText(f[9]),note:asText(f[10]),link:stage08Link_(f[11]),approval:asText(f[12])}:null;
+    if(fee){
+      const vals=[fee.registration,fee.rent,fee.management,fee.advance];
+      if(vals.some(v=>v===null)||fee.total===null||vals.reduce((a,b)=>a+b,0)!==fee.total||!p||fee.registration!==amount(p[2])||fee.rent!==amount(p[4])||fee.management!==amount(p[5])||fee.advance!==amount(p[10])||fee.total!==amount(p[11])||[p[3],p[6],p[7]].some(v=>v!==fee.status))flags.push('FEE_CONFLICT');
+      if(!fee.link)flags.push('FEE_PDF_MISSING');
+      if(fee.printed!==fee.total)flags.push('FEE_PRINTED_CORRECTED');
+      if(fee.advance>0)flags.push('ADVANCE_RECONCILE');
+    }
+    if(count&&bamboo.some(h=>String(h[1])===room&&h[20]==='DEPARTED_FY2026'&&date(h[10])&&date(r[3])&&date(h[10])>=date(r[3])))flags.push('OCCUPANCY_OVERLAP');
+    const days=checked?Math.round((Date.parse(expiry+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000):null;
+    const renewal=checked?new Date(Date.parse(expiry+'T00:00:00Z')-30*86400000).toISOString().slice(0,10):null;
+    return {room,count,names,moveIn:date(r[3]),start,expiry,signature,checked,rent,management,registration,days,renewal,flags,legacyNote:asText(r[21]),contractNote:asText(c?.[12]),contractLink:stage08Link_(c?.[13]),contact:{residentPhone:asText(c?.[8]),emergency:asText(c?.[9]),emergencyPhone:asText(c?.[10]),relationship:asText(c?.[11])},fee};
+  }).sort((a,b)=>Number(a.room)-Number(b.room));
+  if([...evidence.keys(),...fees.keys(),...collections.keys()].some(k=>!current.has(k)))throw new Error('Unmatched evidence room.');
+  const history=bamboo.filter(r=>r[20]==='DEPARTED_FY2026').map(r=>({room:stage08Room_(r[1]),names:[asText(r[11]),asText(r[12])].filter(Boolean),moveIn:date(r[3]),departure:date(r[10]),note:asText(r[21])}));
+  const seen=new Set(), choko=read('REVIEW_Choko').map(r=>{
+    const key=asText(r[8]);if(!key||seen.has(key))throw new Error('Duplicate or missing Choko account key.');seen.add(key);
+    const area=r[6]===''?null:Number(r[6]),ratio=r[7]===''?null:Number(r[7]);
+    return {key,label:asText(r[3]),name:asText(r[2]),area:Number.isFinite(area)&&area>=0?area:null,ratio:Number.isFinite(ratio)&&ratio>=0&&ratio<=1?ratio:null,internal:/笹屋|sasaya/i.test(asText(r[2])),note:asText(r[9])};
+  });
+  const hm=new Map();for(const r of read('REVIEW_InvoicePDF').filter(r=>r[1]==='HIKARI'&&r[7]==='EXTERNAL')){
+    const key=asText(r[4]),cycle=asText(r[0]),gross=amount(r[5]);if(!key||!/^\d{4}-\d{2}$/.test(cycle)||gross===null)throw new Error('Invalid Hikari invoice evidence.');
+    const list=hm.get(key)||[];if(list.some(x=>x.cycle===cycle))throw new Error('Duplicate Hikari account cycle.');list.push({cycle,gross});hm.set(key,list);
+  }
+  const hikari=[...hm].map(([key,list])=>{list.sort((a,b)=>b.cycle.localeCompare(a.cycle));return {key,latest:list[0],months:list.length};});
+  return {snapshot,today,rooms,history,choko,hikari,counts:{rooms:rooms.length,occupied:rooms.filter(r=>r.count>0).length,residents:rooms.reduce((a,r)=>a+r.count,0),terms:rooms.filter(r=>r.checked).length,fees:rooms.filter(r=>r.fee).length,history:history.length,choko:choko.length,hikari:hikari.length}};
+}
+function stage08Registry(){
+  assertOwner_();
+  if(PropertiesService.getScriptProperties().getProperty('REVIEW_TENANTS_ENABLED')!=='TRUE')return {enabled:false};
+  return {enabled:true,...stage08Registry_()};
+}
+function verifyStage08A(){
+  assertOwner_();const d=stage08Registry_(), c=d.counts;
+  console.log('STAGE08A READY: '+c.rooms+' rooms; '+c.occupied+' occupied; '+c.residents+' residents; '+c.terms+' checked terms; '+c.fees+' fee records; '+c.history+' history rows; '+c.choko+' Choko accounts; '+c.hikari+' Hikari accounts. Read only.');
+  console.log('Confidential view '+(PropertiesService.getScriptProperties().getProperty('REVIEW_TENANTS_ENABLED')==='TRUE'?'enabled':'disabled')+'. No private identifiers logged.');
+}
