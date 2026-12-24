@@ -358,4 +358,65 @@ render=()=>{previous();historyPanel();$('notice').textContent=T('非公開パイ
  }
  render=()=>{prior();panel()};render();
 })();
+
+/* Stage 08A: private real-data review screens. No tenant data is embedded or persisted locally. */
+(()=>{
+ const previous=render;let mode='actual',data=null,busy=false,error=false,query='';
+ const e=v=>esc(v??'—'), money=v=>v===null||v===undefined?'—':esc(yen(v)), dt=v=>e(v||'—'), raw=v=>e(v||'—');
+ const flags={
+ RESIDENT_COUNT_MISMATCH:['人数と氏名不一致','Resident count/name mismatch'],CONTRACT_MISSING:['契約書未登録','Contract missing'],
+ VACANCY_EVIDENCE_CONFLICT:['空室と書類の不一致','Vacancy evidence conflict'],TERM_CONFLICT:['契約条件不一致','Contract term conflict'],
+ CONTRACT_PDF_MISSING:['契約PDF未登録','Contract PDF missing'],CONTACT_REVIEW:['連絡先要確認','Contact review required'],
+ FEE_EVIDENCE_MISSING:['入居費用未登録','Fee evidence missing'],FEE_CONFLICT:['入居費用不一致','Fee evidence conflict'],
+ FEE_PDF_MISSING:['原本なし・要確認','Fee original missing'],FEE_PRINTED_CORRECTED:['訂正金額あり','Printed total corrected'],
+ ADVANCE_RECONCILE:['前払いと請求の照合','Reconcile advance against invoices'],OCCUPANCY_OVERLAP:['入居履歴重複要確認','Occupancy overlap review']
+ };
+ const flagLabel=k=>T(...(flags[k]||['要確認','Review required']));
+ const note=(label,v)=>'<div style="margin:7px 0"><strong>'+esc(label)+'</strong><div style="overflow-wrap:anywhere">'+raw(v)+'</div></div>';
+ const link=(url,label)=>url&&/^https:\/\/drive\.google\.com\/file\/d\/[A-Za-z0-9_-]{10,}\/view$/.test(url)?'<a class="secondary" target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">'+esc(label)+'</a>':'<span class="muted">'+T('原本未登録','Original unavailable')+'</span>';
+ const status=(r)=>r.count?'<span class="badge ok">'+T('入居中（台帳）','Occupied (snapshot)')+'</span>':'<span style="color:#a32020;background:#fae2e2;border-radius:12px;padding:4px 8px;white-space:nowrap">'+T('空室','Vacant')+'</span>';
+ const countdown=r=>r.days===null?'—':'<span style="color:'+(r.days<=45?'#a32020':'#245a49')+';font-weight:700">'+esc(r.days<0?T('期限超過 ','Overdue ')+Math.abs(r.days)+T('日',' days'):r.days+T('日',' days'))+'</span>';
+ const feeStatus=f=>f?.status==='PAID_CONFIRMED_BY_OWNER'?T('支払済（管理者確認、銀行照合未実施）','Paid (owner confirmed; bank not reconciled)'):f?.status||T('未確認','Unconfirmed');
+ function details(r){
+  if(!r.count&&!r.flags.length)return '—';
+  const f=r.fee,c=r.contact;return '<details style="min-width:210px"><summary style="cursor:pointer;font-weight:600">'+T('詳細・原本','Details & originals')+'</summary><div style="white-space:normal;padding:12px 0;min-width:240px;max-width:420px">'+
+  note(T('台帳上の入居日','Legacy move-in'),r.moveIn)+note(T('契約署名日','Signature date'),r.signature)+
+  note(T('契約確認','Contract review'),r.checked?T('契約期間・料金照合済','Term and charges checked'):T('要確認','Needs review'))+
+  '<p>'+link(r.contractLink,T('契約PDFを開く','Open contract PDF'))+'</p>'+
+  '<h4>'+T('連絡先候補（手書き・未確認）','Contact candidates (handwritten, unverified)')+'</h4>'+
+  note(T('入居者電話','Resident phone'),c.residentPhone)+note(T('緊急連絡先','Emergency contact'),c.emergency)+note(T('緊急電話','Emergency phone'),c.emergencyPhone)+note(T('続柄','Relationship'),c.relationship)+
+  '<h4>'+T('過去の入居時費用','Historical move-in charges')+'</h4>'+
+  (f?table([T('項目','Item'),T('金額','Amount')],[[T('登録料','Registration'),money(f.registration)],[T('初月家賃','Initial rent'),money(f.rent)],[T('初月共益費','Initial management'),money(f.management)],[T('翌月前払い','Next-month advance'),money(f.advance)],[T('合計（照合候補）','Total (reviewed candidate)'),money(f.total)]])+
+  note(T('支払状況','Payment status'),feeStatus(f))+note(T('書類日付','Evidence date'),f.date)+note(T('原本記載額','Printed total'),f.printed===null?'—':yen(f.printed))+
+  '<p>'+link(f.link,T('入居費用PDFを開く','Open fee PDF'))+'</p>'+note(T('費用確認メモ（原文）','Fee review note (source text)'),f.note):'<p>'+T('費用書類未登録','Fee evidence unavailable')+'</p>')+
+  note(T('台帳確認メモ（原文）','Register review note (source text)'),r.legacyNote)+note(T('契約確認メモ（原文）','Contract review note (source text)'),r.contractNote)+'</div></details>';
+ }
+ const filtered=()=>data.rooms.filter(r=>(r.room+' '+r.names.join(' ')).toLowerCase().includes(query.toLowerCase().trim()));
+ function roomTable(){return table([T('部屋','Room'),T('入居者名（台帳）','Resident names (register)'),T('人数','Residents'),T('状態','Status'),T('契約開始','Contract start'),T('満了','Expiry'),T('残日数','Days remaining'),T('更新通知目安','Renewal notice date'),T('家賃/月','Rent/month'),T('共益費/月','Management/month'),T('登録料','Registration'),T('確認事項','Review flags'),T('詳細','Details')],filtered().map(r=>[e(r.room),e(r.names.join(' / ')||'—'),e(r.count),status(r),dt(r.start),dt(r.expiry),countdown(r),dt(r.renewal),money(r.rent),money(r.management),money(r.registration),r.flags.map(k=>'<div style="font-size:12px;color:#855c11">'+esc(flagLabel(k))+'</div>').join('')||'—',details(r)]));}
+ function actual(){
+  const title=state.page==='properties'?header('物件管理','Properties','実データ確認モード（読み取り専用）','Actual review mode (read only)'):header('契約・入居者管理','Contracts & tenants','実データ確認モード（読み取り専用）','Actual review mode (read only)');
+  let html=title+'<section class="card"><div class="actions"><button id="s08-reload" class="primary">'+T('実データ再読込','Reload actual records')+'</button><button id="s08-demo" class="secondary">'+T('架空テストへ切替','Switch to synthetic tests')+'</button></div><p class="muted">'+T('承認済みの本番台帳ではありません。請求・入金処理への連携なし。','Migration review, not an approved production register. No billing or payments integration.')+'</p>';
+  if(busy)html+='<p>'+T('読込中…','Loading…')+'</p>';
+  else if(error)html+='<p style="color:#a32020">'+T('接続エラー。管理者設定・データを確認してください。架空データは表示しません。','Could not load. Check owner settings and review data. No synthetic fallback.')+'</p>';
+  else if(!data)html+='<p>'+T('実データを読み込んでください。','Load actual records to begin.')+'</p>';
+  else if(!data.enabled)html+='<p>'+T('機密情報表示は無効。アクセス拒否テスト後に管理者が設定してください。','Confidential view disabled. Owner must enable it after access-denial testing.')+'</p>';
+  else html+='<p><strong>'+T('台帳スナップショット：','Register snapshot: ')+dt(data.snapshot)+'</strong> · '+T('現在の入居状況は未確定','Current occupancy not yet reconfirmed')+'</p>';
+  html+='</section>';
+  if(data?.enabled&&!busy&&!error){
+   if(selected('BAM'))html+='<div class="grid">'+metric(T('管理室数','Rooms'),data.counts.rooms,T('台帳','Register'))+metric(T('入居室数','Occupied rooms'),data.counts.occupied+' / '+data.counts.rooms,T('台帳時点','Snapshot'))+metric(T('入居者数','Residents'),data.counts.residents,T('台帳時点','Snapshot'))+metric(T('契約条件照合済','Checked terms'),data.counts.terms,T('署名済み書類','Signed evidence'))+'</div>'+
+   card(T('Bamboo 部屋・契約一覧','Bamboo room & contract register'),'<label for="s08-search">'+T('部屋番号・氏名検索','Search room or resident')+'</label><input id="s08-search" type="search" value="'+esc(query)+'" style="max-width:320px;margin-bottom:12px"><p class="muted">'+T('更新通知目安は満了30日前。45日以内は赤色。氏名は台帳表記（未確定箇所あり）。','Renewal notice target is 30 days before expiry. Red at 45 days or fewer. Names are register spellings and may require review.')+'</p><div id="s08-rooms">'+roomTable()+'</div>')+
+   card(T('退去履歴（照合中）','Departure history (under review)'),table([T('部屋','Room'),T('入居者（台帳）','Resident (register)'),T('入居日','Move-in'),T('退去日','Departure'),T('確認メモ（原文）','Review note (source text)')],data.history.map(r=>[e(r.room),e(r.names.join(' / ')),dt(r.moveIn),dt(r.departure),e(r.note)])));
+   if(selected('CHO'))html+=card(T('CHOKO 請求先台帳','CHOKO billing accounts'),'<p class="muted">'+T('旧台帳の配賦率・請求先候補。契約期間・個別入居状況は未確認。','Legacy billing-account and allocation candidates. Contract dates and occupancy are not confirmed.')+'</p>'+table([T('請求先ID','Account ID'),T('旧区画','Legacy unit'),T('請求先','Account name'),T('区分','Type'),T('面積 (m²)','Area (m²)'),T('配賦率','Allocation ratio'),T('確認メモ（原文）','Review note (source text)')],data.choko.map(r=>[e(r.key),e(r.label),e(r.name),r.internal?T('社内配賦','Internal allocation'):T('外部請求先候補','External account candidate'),e(r.area),r.ratio===null?'—':esc((r.ratio*100).toFixed(1)+'%'),e(r.note)])));
+   if(selected('HIK'))html+=card(T('HIKARI 請求先','HIKARI billing account'),'<p class="muted">'+T('過去請求書からの請求先・金額。契約期間・入金状況は未確認。','Account and amount evidenced by past invoices; contract dates and payment status unconfirmed.')+'</p>'+table([T('請求先','Account'),T('最新請求月','Latest billing cycle'),T('請求額（税込）','Billed gross'),T('確認月数','Evidence months')],data.hikari.map(r=>[e(r.key.replace(/_/g,' ')),dt(r.latest.cycle),money(r.latest.gross),e(r.months)])));
+  }
+  $('view').innerHTML=html;
+  $('notice').textContent=T('非公開・実データ確認（読み取り専用）。他の業務画面は架空テスト／履歴レポートのままです。','Private actual-data review (read only). Other operational screens remain synthetic / historical reporting.');
+  $('s08-reload').disabled=busy;$('s08-reload').onclick=load;$('s08-demo').onclick=()=>{mode='demo';data=null;error=false;render()};
+  if($('s08-search'))$('s08-search').oninput=ev=>{query=ev.target.value;$('s08-rooms').innerHTML=roomTable()};
+ }
+ function load(){if(busy)return;busy=true;error=false;data=null;render();const done=r=>{busy=false;if(mode==='actual')data=r;render()},fail=()=>{busy=false;error=true;data=null;render()};if(typeof google==='undefined'||!google.script?.run){fail();return}google.script.run.withSuccessHandler(done).withFailureHandler(fail).stage08Registry();}
+ render=()=>{previous();if(!['properties','tenants'].includes(state.page))return;if(mode==='actual'){actual();return;}
+  const section=document.createElement('section');section.className='card';section.innerHTML='<p><strong>'+T('架空テストモード','Synthetic test mode')+'</strong></p><button id="s08-actual" class="primary">'+T('実データ確認へ戻る','Return to actual review')+'</button>';$('view').prepend(section);$('s08-actual').onclick=()=>{mode='actual';data=null;query='';render();load()};
+ };render();
+})();
 </script></body></html>
