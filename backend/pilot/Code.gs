@@ -935,8 +935,12 @@ function opsDraftPlan_(month){
 function opsDraftRates_(r,p){
  const valid=r.checked&&Number.isSafeInteger(r.rent)&&Number.isSafeInteger(r.management)&&r.moveIn&&r.moveIn<=p.rentStart&&r.start<=p.rentStart&&!r.flags.includes('RESIDENT_COUNT_MISMATCH');
  const renewal=!!(valid&&r.expiry<p.rentEnd), overlap=r.flags.includes('OCCUPANCY_OVERLAP');
- // Forecast only: existing signed rates may be shown assuming renewal/continuation, not issued.
- return {rent:valid?r.rent:null,management:valid?r.management:null,renewalPending:renewal,occupancyReview:overlap};
+ // Owner-confirmed rule: registration is a one-time move-in charge, separate
+ // from recurring rent/common fees/utilities. Continuous tenancy renewal never
+ // repeats registration or initial month charges. Contract renewal itself
+ // still requires evidence; an assumed continuation is a forecast only.
+ // A genuine new tenancy is handled separately in move-in review.
+ return {rent:valid?r.rent:null,management:valid?r.management:null,registration:0,renewalPending:renewal,occupancyReview:overlap};
 }
 function opsDraftPreview(month){
   assertOwner_();const d=opsReviewData();if(!d.registry.enabled)throw new Error('Confidential review disabled.');
@@ -977,7 +981,7 @@ function verifySasayaConsolidated(){
   if(preset.commonDue!==4620||preset.power.days!==18||preset.power.amount!==3600||opsSettlementPreset_(departure,pair,[],{rooms:[{room:'214',count:1,moveIn:'2026-09-01'}],history:[departure]}).power!==null)throw new Error('Settlement preset fixture failed.');
   const r={checked:true,rent:42500,management:23100,moveIn:'2026-01-01',start:'2026-01-01',expiry:'2027-01-15',flags:[]};
   const projection=opsDraftRates_(r,opsDraftPlan_('2027-01').BAMBOO);
-  if(!projection.renewalPending||projection.rent+projection.management!==65600)throw new Error('Renewal projection fixture failed.');
+  if(!projection.renewalPending||projection.registration!==0||projection.rent+projection.management!==65600)throw new Error('Renewal projection fixture failed.');
   console.log('CONSOLIDATED REVIEW READY: '+n+' supplier rows; '+i+' invoice rows; '+f+' archive rows. Calendar checks passed. No issuance or email.');
 }
 
