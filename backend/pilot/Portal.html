@@ -328,4 +328,34 @@ render=()=>{previous();historyPanel();$('notice').textContent=T('非公開パイ
  }
  render=()=>{prior();panel()};render();
 })();
+
+/* Stage 07: owner-only historical reports. No real data embedded in this file. */
+(()=>{
+ const prior=render;let data=null,busy=false,error=false,gran='month',fy='2026',prop='ALL',measure='billed';
+ const properties=['BAMBOO','CHOKO','HIKARI'], modes={month:1,quarter:3,half:6,year:12};
+ const months=y=>Array.from({length:12},(_,i)=>{let m=8+i;return (Number(y)+Math.floor(m/12))+'-'+String(m%12+1).padStart(2,'0')});
+ const labels={billed:['外部請求額（税込）','External billed gross'],power:['電気代（供給会社）','Supplier electricity'],water:['水道代（供給会社）','Supplier water'],internal:['社内配賦額','Internal allocation']};
+ function rowValue(r){if(!r)return null;return r[measure];}
+ function total(keys){const ps=prop==='ALL'?properties:[prop];let sum=0,n=0;for(const m of keys){let rs=ps.map(p=>data.rows.find(r=>r.month===m&&r.property===p)),v=rs.map(rowValue);if(v.every(x=>typeof x==='number')){sum+=v.reduce((a,b)=>a+b,0);n++;}}return {value:n?sum:null,n};}
+ function panel(){
+  if(!['dash','reports'].includes(state.page))return;
+  const section=document.createElement('section');section.className='card';section.style.marginBottom='16px';
+  const option=(v,label,sel)=>'<option value="'+v+'" '+(v===sel?'selected':'')+'>'+label+'</option>';
+  const list=(id,items,sel)=>'<select id="'+id+'">'+items.map(([v,l])=>option(v,l,sel)).join('')+'</select>';
+  let years=data?.rows?.map(r=>String(Number(r.month.slice(0,4))-(Number(r.month.slice(5))<9?1:0)))||[];years=[...new Set(['2026',...years])].sort().reverse();
+  section.innerHTML='<h3>'+T('実績推移（移行レビュー）','Historical performance (migration review)')+'</h3><p class="muted">'+T('請求サイクル基準。発行日・入金・会計上の売上とは異なります。未登録月は集計しません。','Billing cycle basis, not issue date, cash receipts or accounting revenue. Missing months are excluded.')+'</p><div class="actions"><button id="s07-load" class="primary">'+T('実績を読み込む','Load historical data')+'</button><span id="s07-status" class="muted"></span></div><div id="s07-charts"></div>';
+  $('view').prepend(section);$('s07-load').disabled=busy;
+  $('s07-load').onclick=()=>{busy=true;error=false;render();const done=r=>{data=r;busy=false;render()},fail=()=>{error=true;busy=false;render()};if(typeof google==='undefined'||!google.script?.run){fail();return}google.script.run.withSuccessHandler(done).withFailureHandler(fail).stage07Report()};
+  $('s07-status').textContent=busy?T('読込中…','Loading…'):error?T('読込不可。設定を確認してください。','Could not load. Check configuration.'):data?.configured?T('読み取り専用','Read only'):data?T('REVIEW_DB_ID の設定が必要','Configure REVIEW_DB_ID first'):'';
+  if(!data?.configured)return;
+  const ms=months(fy), prev=months(Number(fy)-1),size=modes[gran];const groups=[];
+  for(let i=0;i<12;i+=size){const keys=ms.slice(i,i+size), current=total(keys);const matched=keys.map((m,j)=>({m,prev:prev[i+j]})).filter(x=>total([x.m]).n&&total([x.prev]).n);const last=total(matched.map(x=>x.prev)),same=total(matched.map(x=>x.m));groups.push({label:gran==='month'?keys[0]:gran==='quarter'?'Q'+(i/3+1):gran==='half'?'H'+(i/6+1):'FY'+fy,now:current,last,same,expected:size});}
+  const max=Math.max(1,...groups.flatMap(g=>[Math.abs(g.now.value||0),Math.abs(g.last.value||0)]));
+  const bar=(v,c)=>v===null?'<span style="color:#8b9490;font-size:11px">N/A</span>':'<div title="'+yen(v)+'" style="height:'+Math.max(2,Math.abs(v)/max*110)+'px;width:22px;border-radius:3px 3px 0 0;background:'+c+';'+(v<0?'border:2px dashed #9a352b;':'')+'"></div>';
+  const delta=g=>g.last.value===null||g.last.value===0?'—':((g.same.value-g.last.value)/Math.abs(g.last.value)*100).toFixed(1)+'%';
+  $('s07-charts').innerHTML='<div class="filters" style="margin:12px 0;flex-wrap:wrap"><div><label>'+T('年度','Fiscal year')+'</label>'+list('s07-fy',years.map(y=>[y,'FY'+y]),fy)+'</div><div><label>'+T('集計期間','Period')+'</label>'+list('s07-gran',[['month',T('月次','Monthly')],['quarter',T('四半期','Quarterly')],['half',T('半期','Half-year')],['year',T('年度','Fiscal year')]],gran)+'</div><div><label>'+T('物件','Property')+'</label>'+list('s07-prop',[['ALL',T('全物件','All properties')],...properties.map(p=>[p,p])],prop)+'</div><div><label>'+T('指標','Metric')+'</label>'+list('s07-measure',Object.entries(labels).map(([v,l])=>[v,T(...l)]),measure)+'</div></div><p class="muted">'+T('緑：当年度　青：前年同月（比較可能な月のみ）','Green: current FY; blue: prior FY matched months only')+'</p><div style="display:flex;align-items:flex-end;gap:12px;overflow-x:auto;padding:12px 0;min-height:158px">'+groups.map(g=>'<div style="min-width:70px;flex:1;text-align:center"><div style="height:116px;display:flex;align-items:flex-end;justify-content:center;gap:5px;border-bottom:1px solid #cbd5ce">'+bar(g.now.value,'#245a49')+bar(g.last.value,'#648aaf')+'</div><div style="font-size:11px;margin-top:6px">'+g.label+'</div><div style="font-size:10px;color:#657771">'+g.now.n+'/'+g.expected+'</div></div>').join('')+'</div>'+table([T('期間','Period'),T('当年度','Current FY'),T('対象月','Months'),T('前年同期','Matched prior FY'),T('前年比','YoY')],groups.map(g=>[g.label,g.now.value===null?'—':yen(g.now.value),g.now.n+'/'+g.expected,g.last.value===null?'—':yen(g.last.value),delta(g)]))+'<p class="muted">'+T('前年がない場合は比較不可。入居率・入金・利益は別途確定が必要です。','Prior year unavailable until imported. Occupancy, actual payments and profit require separate reconciliation.')+'</p>';
+  for(const [id,set] of [['s07-fy',v=>fy=v],['s07-gran',v=>gran=v],['s07-prop',v=>prop=v],['s07-measure',v=>measure=v]])$(id).onchange=e=>{set(e.target.value);render()};
+ }
+ render=()=>{prior();panel()};render();
+})();
 </script></body></html>
