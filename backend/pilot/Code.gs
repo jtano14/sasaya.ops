@@ -764,7 +764,7 @@ function stage08Registry_(){
   }).sort((a,b)=>Number(a.room)-Number(b.room));
   if([...evidence.keys(),...fees.keys(),...collections.keys()].some(k=>!current.has(k)))throw new Error('Unmatched evidence room.');
   const testStates=opsSettlementTestStates_();
-  const history=bamboo.filter(r=>r[20]==='DEPARTED_FY2026').map(r=>{const h={room:stage08Room_(r[1]),names:[asText(r[11]),asText(r[12])].filter(Boolean),englishNames:opsResidentDisplay_(r),moveIn:date(r[3]),departure:date(r[10]),note:asText(r[21])};h.testKey=opsDepartureKey_(h);h.testStatus=['SENT','CLOSED'].includes(testStates[h.testKey])?testStates[h.testKey]:'PENDING';return h;});
+  const history=bamboo.filter(r=>r[20]==='DEPARTED_FY2026').map(r=>{const h={room:stage08Room_(r[1]),names:[asText(r[11]),asText(r[12])].filter(Boolean),englishNames:opsResidentDisplay_(r),moveIn:date(r[3]),departure:date(r[10]),rent:amount(r[7]),management:amount(r[8]),note:asText(r[21])};h.testKey=opsDepartureKey_(h);h.testStatus=['SENT','CLOSED'].includes(testStates[h.testKey])?testStates[h.testKey]:'PENDING';return h;});
   const seen=new Set(), choko=read('REVIEW_Choko').map(r=>{
     const key=asText(r[8]);if(!key||seen.has(key))throw new Error('Duplicate or missing Choko account key.');seen.add(key);
     const area=r[6]===''?null:Number(r[6]),ratio=r[7]===''?null:Number(r[7]);
@@ -807,13 +807,71 @@ function opsOriginal_(value){
   const m=s.match(/^https:\/\/(drive\.google\.com\/file\/d|docs\.google\.com\/(?:document|spreadsheets|presentation)\/d)\/([A-Za-z0-9_-]{10,})(?:\/[^?#]*)?(?:\?[^#]*)?$/);
   return m?'https://'+m[1]+'/'+m[2]+(m[1].startsWith('drive')?'/view':'/edit'):null;
 }
+S08_HEADERS.REVIEW_InvoiceLines=['billing_cycle','property','account','gross_yen','rent_yen','management_yen','electricity_gross_yen','water_gross_yen','other_yen','printed_tax_yen','source_reference','review_status'];
+function opsInvoiceKey_(x){
+ return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify([x.cycle,x.property,x.account,x.date,x.page,x.gross,x.file]),Utilities.Charset.UTF_8).map(b=>('0'+((b+256)%256).toString(16)).slice(-2)).join('');
+}
+function opsPaymentAdjustment_(billed,received){
+ if(!Number.isSafeInteger(billed)||billed<0||!Number.isSafeInteger(received)||received<0||received>100000000)throw new Error('Invalid whole-yen payment.');
+ return billed-received;
+}
+function opsPaymentTestUpdate(key,expected,received){
+ assertOwner_();
+ if(PropertiesService.getScriptProperties().getProperty('REVIEW_TENANTS_ENABLED')!=='TRUE'||!/^[a-f0-9]{64}$/.test(key))throw new Error('Invalid access.');
+ const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try{
+  const hits=opsReviewData().invoices.filter(x=>x.testKey===key&&x.classification==='EXTERNAL'&&x.gross!==null);
+  if(hits.length!==1)throw new Error('Invoice missing or ambiguous.');
+  const x=hits[0], prop=PropertiesService.getScriptProperties(), k='OPS_PAY_TEST_'+key;
+  if(x.testReceived!==expected)throw new Error('State changed. Refresh.');
+  if(received===null)prop.deleteProperty(k);else{opsPaymentAdjustment_(x.gross,received);prop.setProperty(k,String(received));}
+  return {key,received,adjustment:received===null?null:opsPaymentAdjustment_(x.gross,received)};
+ }finally{lock.releaseLock()}
+}
+function opsSettlementEvidence_(h,utility){
+ return !!h.departure&&['POWER_GENERAL','POWER_LOW'].every(type=>utility.some(u=>u.property==='BAMBOO'&&u.type===type&&u.start&&u.end&&u.start<=h.departure&&u.end>=h.departure&&u.gross!==null));
+}
+function opsSettlementCalc_(h,entry){
+ const vals=['rent','commonPaid','utility','rentExtra','commonExtra','utilityExtra'];
+ if(!entry||vals.some(k=>!Number.isSafeInteger(entry[k])||Math.abs(entry[k])>100000000)||['rent','commonPaid','utility'].some(k=>entry[k]<0))throw new Error('Invalid settlement values.');
+ if(!h.departure||!h.moveIn||h.moveIn>h.departure||h.management===null)throw new Error('Missing historical departure or fee.');
+ const month=h.departure.slice(0,7), first=month+'-01', next=opsShiftMonth_(first,1);
+ const day=v=>Date.parse(v+'T00:00:00Z')/86400000, days=day(next)-day(first), occupied=day(h.departure)-Math.max(day(first),day(h.moveIn))+1;
+ const commonDue=Math.ceil(h.management*occupied/days);
+ const net=-entry.rent+commonDue-entry.commonPaid+entry.utility+entry.rentExtra+entry.commonExtra+entry.utilityExtra;
+ return {days,occupied,commonDue,net};
+}
+function opsSettlementDraftTest(key,entry){
+ assertOwner_();
+ if(PropertiesService.getScriptProperties().getProperty('REVIEW_TENANTS_ENABLED')!=='TRUE'||!/^[a-f0-9]{64}$/.test(key))throw new Error('Invalid access.');
+ const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try{
+  const d=opsReviewData(), hits=d.registry.history.filter(x=>x.testKey===key);
+  if(hits.length!==1||hits[0].testStatus!=='PENDING')throw new Error('Departure missing or already closed.');
+  const h=hits[0],p=PropertiesService.getScriptProperties(),k='OPS_SETTLE_DRAFT_'+key;
+  if(entry===null){p.deleteProperty(k);return {key,draft:null}}
+  const calc=opsSettlementCalc_(h,entry), approved=entry.approved===true&&h.utilityEvidence===true;
+  const clean=Object.fromEntries(['rent','commonPaid','utility','rentExtra','commonExtra','utilityExtra'].map(k=>[k,entry[k]]));
+  const draft={...clean,...calc,approved};
+  p.setProperty(k,JSON.stringify(draft));return {key,draft};
+ }finally{lock.releaseLock()}
+}
 function opsReviewData(){
   assertOwner_();
   if(PropertiesService.getScriptProperties().getProperty('REVIEW_TENANTS_ENABLED')!=='TRUE')return {registry:{enabled:false}};
   const db=stage08ReviewBook_(),registry={enabled:true,...stage08Registry_()}, read=n=>stage08Rows_(db,n);
   const safeMonth=v=>v instanceof Date?Utilities.formatDate(v,'Asia/Tokyo','yyyy-MM'):String(v||'');
-  const utility=read('REVIEW_UtilityPDF').map(r=>({month:safeMonth(r[0]),cycle:safeMonth(r[1]),property:String(r[2]),type:String(r[3]),start:stage08Date_(r[4]),end:stage08Date_(r[5]),usage:String(r[6]??''),unit:String(r[7]??''),gross:stage08Money_(r[8]),tax:stage08Money_(r[9]),taxPreview:stage08Money_(r[8])===null||!/(POWER|WATER)/i.test(String(r[3]))?null:opsUtilityIncludedTax_(stage08Money_(r[8])),file:String(r[10]),link:opsOriginal_(r[11]),page:String(r[12]),status:String(r[13])}));
+  const utility=read('REVIEW_UtilityPDF').filter(r=>!/duplicate|excluded/i.test(String(r[13]))).map(r=>({month:safeMonth(r[0]),cycle:safeMonth(r[1]),property:String(r[2]),type:String(r[3]),start:stage08Date_(r[4]),end:stage08Date_(r[5]),usage:String(r[6]??''),unit:String(r[7]??''),gross:stage08Money_(r[8]),tax:stage08Money_(r[9]),taxPreview:stage08Money_(r[8])===null||!/(POWER|WATER)/i.test(String(r[3]))?null:opsUtilityIncludedTax_(stage08Money_(r[8])),file:String(r[10]),link:opsOriginal_(r[11]),page:String(r[12]),status:String(r[13])}));
   const invoices=read('REVIEW_InvoicePDF').map(r=>({cycle:safeMonth(r[0]),property:String(r[1]),date:stage08Date_(r[2]),page:String(r[3]),account:String(r[4]),gross:stage08Money_(r[5]),tax:stage08Money_(r[6]),classification:String(r[7]),file:String(r[8]),link:opsOriginal_(r[9]),status:String(r[10])}));
+  const props=PropertiesService.getScriptProperties(), lineRows=db.getSheetByName('REVIEW_InvoiceLines')?read('REVIEW_InvoiceLines'):[];
+  for(const x of invoices){
+   const matches=lineRows.filter(r=>safeMonth(r[0])===x.cycle&&String(r[1])===x.property&&String(r[2])===x.account&&stage08Money_(r[3])===x.gross&&r[11]==='PDF_LINES_CHECKED');
+   if(matches.length===1){const r=matches[0], v=r.slice(4,10).map(stage08Money_);if(v.every(n=>n!==null)&&v.slice(0,5).reduce((a,b)=>a+b,0)===x.gross){x.lines={rent:v[0],management:v[1],power:v[2],water:v[3],other:v[4],tax:v[5]};}}
+   x.testKey=opsInvoiceKey_(x);const raw=props.getProperty('OPS_PAY_TEST_'+x.testKey);
+   x.testReceived=raw===null?null:Number(raw);
+   x.testAdjustment=x.testReceived===null?null:opsPaymentAdjustment_(x.gross,x.testReceived);
+  }
+  for(const h of registry.history){h.utilityEvidence=opsSettlementEvidence_(h,utility);const raw=props.getProperty('OPS_SETTLE_DRAFT_'+h.testKey);h.draft=raw?JSON.parse(raw):null;if(h.draft){try{const c=opsSettlementCalc_(h,h.draft);if(!h.utilityEvidence||c.net!==h.draft.net||c.commonDue!==h.draft.commonDue)h.draft.approved=false;}catch(_){h.draft.approved=false;}}}
   const documents=read('REVIEW_SourceFiles').map(r=>({name:String(r[0]),link:opsOriginal_(r[1]),type:String(r[2]),status:String(r[3])}));
   return {registry,renewals:opsRenewals_(registry),utility,invoices,documents};
 }
@@ -831,7 +889,20 @@ function opsDraftPreview(month){
     return {room:r.room,names:r.names,englishNames:r.englishNames,rent:full?r.rent:null,management:full?r.management:null,advanceReview:!!r.fee?.advance,blocked:true};
   });
   const evidence=(property,month)=>d.utility.filter(x=>x.property===property&&x.month===month&&!/duplicate|excluded/i.test(x.status));
-  return {plan,bamboo,bambooEvidence:evidence('BAMBOO',p.utility),chokoEvidence:evidence('CHOKO',plan.CHOKO.utility),hikari:d.registry.hikari,blocked:true};
+  const bambooEvidence=evidence('BAMBOO',p.utility), chokoEvidence=evidence('CHOKO',plan.CHOKO.utility);
+  // Only a candidate: actual room-day liability and final approval remain mandatory.
+  const pair=['POWER_GENERAL','POWER_LOW'].map(type=>bambooEvidence.filter(x=>x.type===type));
+  if(pair.every(x=>x.length===1)&&pair[0][0].start===pair[1][0].start&&pair[0][0].end===pair[1][0].end&&pair.every(x=>x[0].gross!==null)){
+   const [a,b]=pair.map(x=>x[0]),start=bamIsoDay_(a.start),end=bamIsoDay_(a.end),days=end-start+1,total=a.gross+b.gross;
+   if(days>0&&days<=366)for(const x of bamboo){
+    const r=d.registry.rooms.find(r=>r.room===x.room);
+    if(!r.checked||!r.moveIn||r.flags.includes('OCCUPANCY_OVERLAP')||r.flags.includes('RESIDENT_COUNT_MISMATCH'))continue;
+    const occupied=Math.max(0,Math.min(end,bamIsoDay_(r.expiry))-Math.max(start,bamIsoDay_(r.moveIn))+1);
+    x.utility=occupied===days?Math.ceil(total*3/75):Math.ceil(total*3/(75*days))*occupied;
+    x.utilityDays=occupied;x.utilityTax=opsUtilityIncludedTax_(x.utility);
+   }
+  }
+  return {plan,bamboo,bambooEvidence,chokoEvidence,hikari:d.registry.hikari,blocked:true};
 }
 function verifySasayaConsolidated(){
   assertOwner_();verifyStage08A();
@@ -839,6 +910,7 @@ function verifySasayaConsolidated(){
   const n=stage08Rows_(db,'REVIEW_UtilityPDF').length, i=stage08Rows_(db,'REVIEW_InvoicePDF').length, f=stage08Rows_(db,'REVIEW_SourceFiles').length;
   if(opsShiftMonth_('2027-03-31',-1)!=='2027-02-28'||opsShiftMonth_('2028-01-31',1)!=='2028-02-29'||opsDraftPlan_('2027-01').BAMBOO.rent!=='2027-02'||opsDraftPlan_('2026-12').CHOKO.issue!=='2026-12-31')throw new Error('Calendar fixture failed.');
   if(opsUtilityIncludedTax_(11000)!==1000||opsUtilityIncludedTax_(10000)!==909||opsRomanName_('カナ テスト')!=='Kana Tesuto')throw new Error('Review calculation fixture failed.');
+  if(opsPaymentAdjustment_(100,90)!==10||opsPaymentAdjustment_(100,110)!==-10)throw new Error('Payment fixture failed.');
   console.log('CONSOLIDATED REVIEW READY: '+n+' supplier rows; '+i+' invoice rows; '+f+' archive rows. Calendar checks passed. No issuance or email.');
 }
 
@@ -890,6 +962,10 @@ function opsSettlementTestUpdate(key,expected,next){
   if(records.length!==1)throw new Error('Departure record missing or ambiguous.');
   const states=opsSettlementTestStates_(), current=states[key]||'PENDING';
   if(current!==expected)throw new Error('State changed. Refresh.');
+  if(current==='PENDING'&&next==='SENT'){
+   const row=opsReviewData().registry.history.find(x=>x.testKey===key);
+   if(!row?.draft?.approved||!row.utilityEvidence)throw new Error('Settlement review not ready.');
+  }
   if(!((current==='PENDING'&&next==='SENT')||(current==='SENT'&&next==='CLOSED')||next==='PENDING'))throw new Error('Invalid transition.');
   if(next==='PENDING')delete states[key];else states[key]=next;
   PropertiesService.getScriptProperties().setProperty('OPS_SETTLEMENT_TEST_V1',JSON.stringify(states));
