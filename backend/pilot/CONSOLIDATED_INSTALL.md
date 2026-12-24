@@ -34,3 +34,15 @@ No production data writes, live invoice issue, PDF generation for real charges, 
 ## Verification performed before commit
 
 JavaScript syntax checked for Code.gs and every Portal.html script block; pure calendar/issue-date fixtures executed. Live Apps Script owner deployment, browser behavior, negative access checks, data permissions, and end-to-end reconciliation still require Jeff's verification.
+
+
+## Portal usability revision
+
+Replace both files (same paths, current main), restore the local OWNER placeholder, save, and run verifySasayaConsolidated. Keep the existing Script Properties and confidential access configuration unchanged. Refresh the owner-only /dev portal; no new deployment is necessary.
+
+- Dashboard and normal workspaces: connection-test panel hidden. Settings contains it; synthetic workflows remain available via Open developer tests.
+- Bamboo names: transliterate the private Kana 1/2 columns at runtime. English spellings are reading-based candidates, not identity-document spellings. Missing or unsupported readings fall back to Japanese. Readings without separators remain a single token. Search accepts Japanese and romanized names. No resident names in the source commit.
+- Properties: Contract and Registration original links. Contracts & Tenants: same links, plus Contacts and Move-in charges modal. Room and resident columns remain fixed while scrolling horizontally. Flags remain visible.
+- Departure history: Invoice sent (test) -> Close -> closed test list; Reopen/Reset restores pending. These controls store only a hashed departure-record key and TEST state in a separate Script Property, OPS_SETTLEMENT_TEST_V1, with owner and confidential gate checks and lock-protected transitions. No email, invoice issuance, actual settlement closure, or original database changes. Close/reopen requires testing in /dev. To reset a record, use its Reopen/Reset button; do not delete other Script Properties.
+- Supplier bills retain original printed tax. A separate 10% included-tax candidate is shown where gross and type support it. Monthly billing includes manual allocated utility gross preview; total gross divided by 11, whole yen rounded down once on the aggregate, net = gross minus tax. The floor rule is provisional pending Sasaya confirmation. The preview does not apply the utility tax formula to rent or common fees, change approved amounts, or calculate actual utility allocations.
+- Verify the Japanese/English toggle, horizontal scroll at desktop/mobile widths, popup open/close, original-document links, sent/close/reopen test workflow across refresh, and included-tax example gross 11,000 -> tax 1,000. Do not issue actual invoices.
