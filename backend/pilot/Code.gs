@@ -760,10 +760,11 @@ function stage08Registry_(){
     if(count&&bamboo.some(h=>String(h[1])===room&&h[20]==='DEPARTED_FY2026'&&date(h[10])&&date(r[3])&&date(h[10])>=date(r[3])))flags.push('OCCUPANCY_OVERLAP');
     const days=checked?Math.round((Date.parse(expiry+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000):null;
     const renewal=checked?opsShiftMonth_(expiry,-1):null;
-    return {room,count,names,moveIn:date(r[3]),start,expiry,signature,checked,rent,management,registration,days,renewal,flags,legacyNote:asText(r[21]),contractNote:asText(c?.[12]),contractLink:stage08Link_(c?.[13]),contact:{residentPhone:asText(c?.[8]),emergency:asText(c?.[9]),emergencyPhone:asText(c?.[10]),relationship:asText(c?.[11])},fee};
+    return {room,count,names,englishNames:opsResidentDisplay_(r),moveIn:date(r[3]),start,expiry,signature,checked,rent,management,registration,days,renewal,flags,legacyNote:asText(r[21]),contractNote:asText(c?.[12]),contractLink:stage08Link_(c?.[13]),contact:{residentPhone:asText(c?.[8]),emergency:asText(c?.[9]),emergencyPhone:asText(c?.[10]),relationship:asText(c?.[11])},fee};
   }).sort((a,b)=>Number(a.room)-Number(b.room));
   if([...evidence.keys(),...fees.keys(),...collections.keys()].some(k=>!current.has(k)))throw new Error('Unmatched evidence room.');
-  const history=bamboo.filter(r=>r[20]==='DEPARTED_FY2026').map(r=>({room:stage08Room_(r[1]),names:[asText(r[11]),asText(r[12])].filter(Boolean),moveIn:date(r[3]),departure:date(r[10]),note:asText(r[21])}));
+  const testStates=opsSettlementTestStates_();
+  const history=bamboo.filter(r=>r[20]==='DEPARTED_FY2026').map(r=>{const h={room:stage08Room_(r[1]),names:[asText(r[11]),asText(r[12])].filter(Boolean),englishNames:opsResidentDisplay_(r),moveIn:date(r[3]),departure:date(r[10]),note:asText(r[21])};h.testKey=opsDepartureKey_(h);h.testStatus=['SENT','CLOSED'].includes(testStates[h.testKey])?testStates[h.testKey]:'PENDING';return h;});
   const seen=new Set(), choko=read('REVIEW_Choko').map(r=>{
     const key=asText(r[8]);if(!key||seen.has(key))throw new Error('Duplicate or missing Choko account key.');seen.add(key);
     const area=r[6]===''?null:Number(r[6]),ratio=r[7]===''?null:Number(r[7]);
@@ -811,7 +812,7 @@ function opsReviewData(){
   if(PropertiesService.getScriptProperties().getProperty('REVIEW_TENANTS_ENABLED')!=='TRUE')return {registry:{enabled:false}};
   const db=stage08ReviewBook_(),registry={enabled:true,...stage08Registry_()}, read=n=>stage08Rows_(db,n);
   const safeMonth=v=>v instanceof Date?Utilities.formatDate(v,'Asia/Tokyo','yyyy-MM'):String(v||'');
-  const utility=read('REVIEW_UtilityPDF').map(r=>({month:safeMonth(r[0]),cycle:safeMonth(r[1]),property:String(r[2]),type:String(r[3]),start:stage08Date_(r[4]),end:stage08Date_(r[5]),usage:String(r[6]??''),unit:String(r[7]??''),gross:stage08Money_(r[8]),tax:stage08Money_(r[9]),file:String(r[10]),link:opsOriginal_(r[11]),page:String(r[12]),status:String(r[13])}));
+  const utility=read('REVIEW_UtilityPDF').map(r=>({month:safeMonth(r[0]),cycle:safeMonth(r[1]),property:String(r[2]),type:String(r[3]),start:stage08Date_(r[4]),end:stage08Date_(r[5]),usage:String(r[6]??''),unit:String(r[7]??''),gross:stage08Money_(r[8]),tax:stage08Money_(r[9]),taxPreview:stage08Money_(r[8])===null||!/(POWER|WATER)/i.test(String(r[3]))?null:opsUtilityIncludedTax_(stage08Money_(r[8])),file:String(r[10]),link:opsOriginal_(r[11]),page:String(r[12]),status:String(r[13])}));
   const invoices=read('REVIEW_InvoicePDF').map(r=>({cycle:safeMonth(r[0]),property:String(r[1]),date:stage08Date_(r[2]),page:String(r[3]),account:String(r[4]),gross:stage08Money_(r[5]),tax:stage08Money_(r[6]),classification:String(r[7]),file:String(r[8]),link:opsOriginal_(r[9]),status:String(r[10])}));
   const documents=read('REVIEW_SourceFiles').map(r=>({name:String(r[0]),link:opsOriginal_(r[1]),type:String(r[2]),status:String(r[3])}));
   return {registry,renewals:opsRenewals_(registry),utility,invoices,documents};
@@ -827,7 +828,7 @@ function opsDraftPreview(month){
   const plan=opsDraftPlan_(month), p=plan.BAMBOO;
   const bamboo=d.registry.rooms.filter(r=>r.count).map(r=>{
     const full=r.checked&&r.moveIn&&r.moveIn<=p.rentStart&&r.start<=p.rentStart&&r.expiry>=p.rentEnd&&!r.flags.includes('OCCUPANCY_OVERLAP')&&!r.flags.includes('RESIDENT_COUNT_MISMATCH');
-    return {room:r.room,names:r.names,rent:full?r.rent:null,management:full?r.management:null,advanceReview:!!r.fee?.advance,blocked:true};
+    return {room:r.room,names:r.names,englishNames:r.englishNames,rent:full?r.rent:null,management:full?r.management:null,advanceReview:!!r.fee?.advance,blocked:true};
   });
   const evidence=(property,month)=>d.utility.filter(x=>x.property===property&&x.month===month&&!/duplicate|excluded/i.test(x.status));
   return {plan,bamboo,bambooEvidence:evidence('BAMBOO',p.utility),chokoEvidence:evidence('CHOKO',plan.CHOKO.utility),hikari:d.registry.hikari,blocked:true};
@@ -837,5 +838,66 @@ function verifySasayaConsolidated(){
   const db=stage08ReviewBook_();
   const n=stage08Rows_(db,'REVIEW_UtilityPDF').length, i=stage08Rows_(db,'REVIEW_InvoicePDF').length, f=stage08Rows_(db,'REVIEW_SourceFiles').length;
   if(opsShiftMonth_('2027-03-31',-1)!=='2027-02-28'||opsShiftMonth_('2028-01-31',1)!=='2028-02-29'||opsDraftPlan_('2027-01').BAMBOO.rent!=='2027-02'||opsDraftPlan_('2026-12').CHOKO.issue!=='2026-12-31')throw new Error('Calendar fixture failed.');
+  if(opsUtilityIncludedTax_(11000)!==1000||opsUtilityIncludedTax_(10000)!==909||opsRomanName_('カナ テスト')!=='Kana Tesuto')throw new Error('Review calculation fixture failed.');
   console.log('CONSOLIDATED REVIEW READY: '+n+' supplier rows; '+i+' invoice rows; '+f+' archive rows. Calendar checks passed. No issuance or email.');
+}
+
+/* Display and isolated settlement test helpers. Never rewrite source records. */
+function opsRomanName_(v){
+ const kana=String(v||'').normalize('NFKC').replace(/[\u30a1-\u30f6]/g,x=>String.fromCharCode(x.charCodeAt(0)-96)).trim();
+ if(!kana)return '';
+ const one={あ:'a',い:'i',う:'u',え:'e',お:'o',か:'ka',き:'ki',く:'ku',け:'ke',こ:'ko',さ:'sa',し:'shi',す:'su',せ:'se',そ:'so',た:'ta',ち:'chi',つ:'tsu',て:'te',と:'to',な:'na',に:'ni',ぬ:'nu',ね:'ne',の:'no',は:'ha',ひ:'hi',ふ:'fu',へ:'he',ほ:'ho',ま:'ma',み:'mi',む:'mu',め:'me',も:'mo',や:'ya',ゆ:'yu',よ:'yo',ら:'ra',り:'ri',る:'ru',れ:'re',ろ:'ro',わ:'wa',を:'o',ん:'n',が:'ga',ぎ:'gi',ぐ:'gu',げ:'ge',ご:'go',ざ:'za',じ:'ji',ず:'zu',ぜ:'ze',ぞ:'zo',だ:'da',ぢ:'ji',づ:'zu',で:'de',ど:'do',ば:'ba',び:'bi',ぶ:'bu',べ:'be',ぼ:'bo',ぱ:'pa',ぴ:'pi',ぷ:'pu',ぺ:'pe',ぽ:'po',ゔ:'vu',ぁ:'a',ぃ:'i',ぅ:'u',ぇ:'e',ぉ:'o'};
+ const pair={しゃ:'sha',しゅ:'shu',しょ:'sho',じゃ:'ja',じゅ:'ju',じょ:'jo',ちゃ:'cha',ちゅ:'chu',ちょ:'cho',ぢゃ:'ja',ぢゅ:'ju',ぢょ:'jo',ふぁ:'fa',ふぃ:'fi',ふぇ:'fe',ふぉ:'fo',てぃ:'ti',でぃ:'di',うぃ:'wi',うぇ:'we',うぉ:'wo'};
+ for(const k of ['き','ぎ','に','ひ','び','ぴ','み','り'])for(const [s,end] of [['ゃ','a'],['ゅ','u'],['ょ','o']])pair[k+s]=one[k].slice(0,-1)+'y'+end;
+ const parts=kana.split(/[\s・]+/).filter(Boolean).map(word=>{
+  let out='',double=false;
+  for(let i=0;i<word.length;i++){
+   let ch=word[i], syll=pair[word.slice(i,i+2)];
+   if(ch==='っ'){double=true;continue}
+   if(ch==='ー'){const last=out.match(/[aeiou]$/);if(!last)return '';out+=last[0];continue}
+   if(syll)i++;else syll=one[ch];
+   if(!syll)return '';
+   if(double){out+=syll.startsWith('ch')?'t':syll[0];double=false}
+   if(ch==='ん'&&/^[あいうえおやゆよ]/.test(word[i+1]||''))syll+="’";
+   out+=syll;
+  }
+  if(double)return '';
+  return out?out[0].toUpperCase()+out.slice(1):'';
+ });
+ return parts.every(Boolean)?parts.join(' '):'';
+}
+function opsResidentDisplay_(r){
+  return [0,1].filter(i=>String(r[11+i]||'').trim()).map(i=>opsRomanName_(r[13+i]));
+}
+function opsDepartureKey_(r){
+  const v=JSON.stringify([r.room,r.moveIn,r.departure,r.names]);
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,v,Utilities.Charset.UTF_8).map(x=>('0'+((x+256)%256).toString(16)).slice(-2)).join('');
+}
+function opsSettlementTestStates_(){
+ const raw=PropertiesService.getScriptProperties().getProperty('OPS_SETTLEMENT_TEST_V1');
+ if(!raw)return {};
+ const parsed=JSON.parse(raw);
+ if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new Error('Invalid test state.');
+ return parsed;
+}
+function opsSettlementTestUpdate(key,expected,next){
+ assertOwner_();
+ if(PropertiesService.getScriptProperties().getProperty('REVIEW_TENANTS_ENABLED')!=='TRUE')throw new Error('Confidential review disabled.');
+ if(!/^[0-9a-f]{64}$/.test(key)||!['PENDING','SENT','CLOSED'].includes(expected)||!['PENDING','SENT','CLOSED'].includes(next))throw new Error('Invalid test operation.');
+ const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try{
+  const records=stage08Registry_().history.filter(x=>x.testKey===key);
+  if(records.length!==1)throw new Error('Departure record missing or ambiguous.');
+  const states=opsSettlementTestStates_(), current=states[key]||'PENDING';
+  if(current!==expected)throw new Error('State changed. Refresh.');
+  if(!((current==='PENDING'&&next==='SENT')||(current==='SENT'&&next==='CLOSED')||next==='PENDING'))throw new Error('Invalid transition.');
+  if(next==='PENDING')delete states[key];else states[key]=next;
+  PropertiesService.getScriptProperties().setProperty('OPS_SETTLEMENT_TEST_V1',JSON.stringify(states));
+  return {key,status:next};
+ }finally{lock.releaseLock()}
+}
+function opsUtilityIncludedTax_(gross){
+  if(!Number.isSafeInteger(gross)||gross<0)throw new Error('Invalid gross yen.');
+  // Preview only. Floor once on the sum of 10% utility gross charges.
+  return Math.floor(gross/11);
 }
