@@ -312,4 +312,20 @@ render=()=>{previous();historyPanel();$('notice').textContent=T('非公開パイ
  }
  render=()=>{previous();panel();};render();
 })();
+</script><script>
+(function(){
+ const prior=render;let result=null,busy=false,failed=false;
+ function panel(){
+  if(state.page!=='utilities'||!selected('BAM'))return;
+  const section=document.createElement('section');section.className='card';
+  section.innerHTML='<h3>'+T('Bamboo 入居日・使用期間テスト','Bamboo move-in / service-period test')+'</h3><p class="muted">'+T('架空データのみ。請求月ではなく実際の電力使用期間と入退去日を照合します。入居前は0円、期間途中の入居は日割り、同居人の二重請求なし。','Synthetic data only. Match occupancy to the actual electricity service period, not the invoice month. Zero before move-in, prorated within the period, no duplicate charge for co-residents.')+'</p><p role="status">'+(busy?T('計算中…','Testing…'):failed?T('照合エラー。再実行してください。','Verification failed. Retry.'):result?T('検証完了：','Passed: ')+result.tests.length+T('件',' checks'):T('未検証','Not tested'))+'</p><button id="s06-test" class="primary">'+T('架空の計算テスト','Run synthetic calculation tests')+'</button><div id="s06-result"></div>';
+  $('view').append(section);$('s06-test').disabled=busy;
+  $('s06-test').onclick=()=>{busy=true;failed=false;result=null;render();const done=r=>{result=r;busy=false;render()},fail=()=>{failed=true;busy=false;render()};if(typeof google==='undefined'||!google.script?.run){fail();return}google.script.run.withSuccessHandler(done).withFailureHandler(fail).stage06UtilityTest()};
+  if(result){
+   const codes=['AFTER_PERIOD','MID_DAYS','MID_CHARGE','FULL','LAST_DAY','VACANT_DAYS','CO_RESIDENTS'],labels={AFTER_PERIOD:['使用期間後の入居（円）','Move-in after period (JPY)'],MID_DAYS:['10/20入居：日数','Oct 20 move-in: days'],MID_CHARGE:['10/20入居：電気代（円）','Oct 20 move-in: charge (JPY)'],FULL:['全期間入居（円）','Full period (JPY)'],LAST_DAY:['最終日入居（円）','Last-day move-in (JPY)'],VACANT_DAYS:['入替時の空室日数','Vacant days during turnover'],CO_RESIDENTS:['同一契約の同居人（円）','Co-residents, same contract (JPY)']};
+   $('s06-result').innerHTML='<p class="muted">'+T('架空電力合計','Synthetic supplier total')+' '+yen(result.supplierTotalYen)+' ・ '+esc(result.periodStart)+' ～ '+esc(result.periodEnd)+'</p>'+table([T('テスト','Test'),T('期待値','Expected'),T('計算結果','Result')],codes.map(k=>{const t=result.tests.find(x=>x.label===k);return [T(...labels[k]),String(t.expected),String(t.actual)]}));
+  }
+ }
+ render=()=>{prior();panel()};render();
+})();
 </script></body></html>
