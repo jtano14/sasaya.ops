@@ -19,7 +19,23 @@
 
 .water-cycle{background:#f6faf8;border:1px solid var(--line);border-radius:10px;padding:14px;margin:0 0 14px}.water-cycle select{margin-bottom:4px}.water-cycle input:disabled{opacity:.6}
 
-#pilot-panel{margin:12px 0;padding:14px;background:#fff;border:1px solid #dce5e0;border-radius:10px}#pilot-panel button{margin:4px}#pilot-panel h3{margin:0 0 8px}@media print{#pilot-panel{display:none!important}}</style></head>
+#pilot-panel{margin:12px 0;padding:14px;background:#fff;border:1px solid #dce5e0;border-radius:10px}#pilot-panel button{margin:4px}#pilot-panel h3{margin:0 0 8px}@media print{#pilot-panel{display:none!important}}</style><style>
+#pilot-panel{display:none}
+#s08-rooms .table-wrap{overflow-x:auto;max-width:100%;position:relative}
+#s08-rooms table{border-collapse:separate;border-spacing:0;min-width:1250px;width:100%}
+#s08-rooms th:first-child,#s08-rooms td:first-child{position:sticky;left:0;z-index:2;min-width:76px;width:76px;max-width:76px;box-sizing:border-box;background:#fff}
+#s08-rooms th:nth-child(2),#s08-rooms td:nth-child(2){position:sticky;left:76px;z-index:2;min-width:180px;width:180px;max-width:180px;box-sizing:border-box;background:#fff;box-shadow:3px 0 4px #1c342b12;white-space:normal}
+#s08-rooms th:first-child,#s08-rooms th:nth-child(2){background:#eef3f0;z-index:3}
+#s08-rooms td:last-child{min-width:180px}
+.ops-doc-actions{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.ops-doc-actions a,.ops-doc-actions button{font-size:12px;padding:5px 8px;white-space:nowrap;text-decoration:none}
+#ops-resident-dialog{max-width:min(640px,94vw);width:100%;max-height:85vh;padding:18px;border:1px solid #d6e1db;border-radius:12px;overflow:auto;background:#fff;color:#20322b}
+#ops-resident-dialog::backdrop{background:#182c2499}
+#ops-resident-dialog .ops-dialog-header{display:flex;justify-content:space-between;gap:12px;align-items:center;position:sticky;top:0;background:#fff;padding:5px 0;z-index:1}
+#ops-resident-dialog .table-wrap{overflow-x:auto}
+#ops-resident-dialog table{min-width:0}
+@media(max-width:600px){#s08-rooms th:nth-child(2),#s08-rooms td:nth-child(2){min-width:132px;width:132px;max-width:132px}}
+</style></head>
 <body><div class="shell"><aside id="sidebar"><div class="brand"><span class="mark">S</span><div><b>SASAYA</b><small>PROPERTY OPERATIONS</small></div></div><div class="nav-label" data-ja="業務メニュー" data-en="WORKSPACE">業務メニュー</div><nav id="nav" aria-label="Main navigation"></nav><div class="side-end"><span class="status-dot"></span><span data-ja="非公開パイロット • v0.6" data-en="Private pilot • v0.6">非公開パイロット • v0.6</span></div></aside><main><header class="top"><div class="top-left"><button id="menu" class="icon-button" aria-label="Menu">☰</button><div><small data-ja="株式会社笹屋" data-en="Sasaya Co., Ltd.">株式会社笹屋</small><h1 id="page-title">ダッシュボード</h1></div></div><div class="top-actions"><div class="lang" aria-label="Language"><button id="ja">日本語</button><button id="en">English</button></div><span class="avatar">S</span></div></header><div class="content"><div id="notice" class="notice" role="status"></div><section id="pilot-panel"><h3 data-ja="非公開データベース接続テスト" data-en="Private database connection test">非公開データベース接続テスト</h3><p id="pilot-result" role="status" aria-live="polite">接続確認中 / Checking connection</p><button type="button" class="secondary" id="pilot-refresh" data-ja="再読込" data-en="Reload database">再読込</button><button type="button" class="primary" id="pilot-a" disabled data-ja="架空テスト A を保存" data-en="Save synthetic test A">架空テスト A を保存</button><button type="button" class="primary" id="pilot-b" disabled data-ja="架空テスト B を保存" data-en="Save synthetic test B">架空テスト B を保存</button><p class="muted" data-ja="接続テストと固定の架空契約登録テストのみ保存します。他の画面は見本です。" data-en="Connection test and the fixed synthetic register panel write to the database. Other screens remain demonstrations.">接続テストのみ実データベースに保存します。他の画面は引き続き架空データの試作版です。</p></section><div class="filters"><div><label for="month" data-ja="処理月" data-en="Billing month">処理月</label><input id="month" type="month" value="2026-12"></div><div><label for="property" data-ja="対象物件" data-en="Property">対象物件</label><select id="property"></select></div><span id="cycle" class="muted"></span></div><div id="view"></div></div><footer> SASAYA • Property Operations Center <span data-ja="試作版 / 実データ登録不可" data-en="Prototype / No live records">試作版 / 実データ登録不可</span></footer></main></div><button id="page-top" class="back-top" aria-label="Back to top" title="Back to top">↑</button><dialog id="detail"><div class="dialog-tools"><button id="detail-top" class="back-top" aria-label="Back to top" title="Back to top">↑</button><button id="close-dialog" class="secondary" data-ja="閉じる" data-en="Close">閉じる</button></div><div id="dialog-content"></div></dialog><div id="print-area"></div><script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -363,6 +379,32 @@ let opsDeveloper=false,opsReviewCache=null,opsReviewBusy=false,opsReviewError=fa
  render=()=>{prior();panel()};render();
 })();
 
+
+function opsDisplayNames(r){
+ const names=r.names||[];
+ if(state.lang==='ja')return names.join(' / ')||'—';
+ return names.map((n,i)=>r.englishNames?.[i]||n).join(' / ')||'—';
+}
+function opsDepartureCard(rows){
+ const t=(j,en)=>T(j,en), e=x=>esc(x||'—');
+ const act=(x,next,label)=>'<button class="secondary" data-departure-key="'+esc(x.testKey)+'" data-departure-current="'+esc(x.testStatus)+'" data-departure-next="'+next+'">'+label+'</button>';
+ const heads=[t('部屋','Room'),t('入居者','Resident'),t('入居日','Move-in'),t('退去日','Departure'),t('確認メモ','Review note'),t('テスト状態','Test status'),t('操作','Action')];
+ const row=x=>[e(x.room),e(opsDisplayNames(x)),e(x.moveIn),e(x.departure),e(x.note),x.testStatus==='CLOSED'?t('テスト完了','Test closed'):x.testStatus==='SENT'?t('送付済（テスト）','Sent (test)'):t('精算要確認','Review pending'),x.testStatus==='CLOSED'?act(x,'PENDING',t('再開','Reopen')):x.testStatus==='SENT'?act(x,'CLOSED',t('完了','Close'))+' '+act(x,'PENDING',t('リセット','Reset')):act(x,'SENT',t('送付済（テスト）','Invoice sent (test)'))];
+ const active=rows.filter(x=>x.testStatus!=='CLOSED'), closed=rows.filter(x=>x.testStatus==='CLOSED');
+ return card(t('退去履歴（照合中）','Departure history (under review)'),'<p class="muted">'+t('退去記録は精算済みを意味しません。送付済・完了はテスト状態のみ保存し、原本・実際の請求・入金は変更されません。','A departure record does not prove settlement. Sent and Close save test status only; originals, actual invoices and payments are unchanged.')+'</p>'+
+ (active.length?table(heads,active.map(row)):'<p>'+t('未完了のテスト記録なし','No open test records')+'</p>')+
+ '<details style="margin-top:12px"><summary>'+t('完了（テスト）','Closed (test)')+' ('+closed.length+')</summary>'+table(heads,closed.map(row))+'</details>');
+}
+let opsDepartureBusy=false;
+document.addEventListener('click',ev=>{
+ const b=ev.target.closest('[data-departure-key]');if(!b||opsDeveloper||opsDepartureBusy||!opsReviewCache?.registry?.enabled)return;
+ const key=b.dataset.departureKey, current=b.dataset.departureCurrent,next=b.dataset.departureNext;
+ if(!confirm(T('テスト状態のみ変更します。実際の書類送付・精算は行いません。','Change test status only? No real invoice is sent or settlement closed.')))return;
+ opsDepartureBusy=true;b.disabled=true;
+ const fail=()=>{opsDepartureBusy=false;b.disabled=false;alert(T('保存不可。設定から再読込してください。','Could not save. Refresh from Settings.'))};
+ if(typeof google==='undefined'||!google.script?.run){fail();return}
+ google.script.run.withSuccessHandler(x=>{opsDepartureBusy=false;const r=opsReviewCache?.registry?.history?.find(y=>y.testKey===x.key);if(r)r.testStatus=x.status;render()}).withFailureHandler(fail).opsSettlementTestUpdate(key,current,next);
+});
 /* Stage 08A: private real-data review screens. No tenant data is embedded or persisted locally. */
 (()=>{
  const previous=render;let mode='actual',data=null,busy=false,error=false,query='';
@@ -381,25 +423,28 @@ let opsDeveloper=false,opsReviewCache=null,opsReviewBusy=false,opsReviewError=fa
  const status=(r)=>r.count?'<span class="badge ok">'+T('入居中（台帳）','Occupied (snapshot)')+'</span>':'<span style="color:#a32020;background:#fae2e2;border-radius:12px;padding:4px 8px;white-space:nowrap">'+T('空室','Vacant')+'</span>';
  const countdown=r=>r.days===null?'—':'<span style="color:'+(r.days<=45?'#a32020':'#245a49')+';font-weight:700">'+esc(r.days<0?T('期限超過 ','Overdue ')+Math.abs(r.days)+T('日',' days'):r.days+T('日',' days'))+'</span>';
  const feeStatus=f=>f?.status==='PAID_CONFIRMED_BY_OWNER'?T('支払済（管理者確認、銀行照合未実施）','Paid (owner confirmed; bank not reconciled)'):f?.status||T('未確認','Unconfirmed');
+
  function details(r){
   if(!r.count&&!r.flags.length)return '—';
-  const f=r.fee,c=r.contact;return '<details style="min-width:210px"><summary style="cursor:pointer;font-weight:600">'+T('詳細・原本','Details & originals')+'</summary><div style="white-space:normal;padding:12px 0;min-width:240px;max-width:420px">'+
-  note(T('台帳上の入居日','Legacy move-in'),r.moveIn)+note(T('契約署名日','Signature date'),r.signature)+
-  note(T('契約確認','Contract review'),r.checked?T('契約期間・料金照合済','Term and charges checked'):T('要確認','Needs review'))+
-  '<p>'+link(r.contractLink,T('契約PDFを開く','Open contract PDF'))+'</p>'+
-  '<h4>'+T('連絡先候補（手書き・未確認）','Contact candidates (handwritten, unverified)')+'</h4>'+
-  note(T('入居者電話','Resident phone'),c.residentPhone)+note(T('緊急連絡先','Emergency contact'),c.emergency)+note(T('緊急電話','Emergency phone'),c.emergencyPhone)+note(T('続柄','Relationship'),c.relationship)+
-  '<h4>'+T('過去の入居時費用','Historical move-in charges')+'</h4>'+
-  (f?table([T('項目','Item'),T('金額','Amount')],[[T('登録料','Registration'),money(f.registration)],[T('初月家賃','Initial rent'),money(f.rent)],[T('初月共益費','Initial management'),money(f.management)],[T('翌月前払い','Next-month advance'),money(f.advance)],[T('合計（照合候補）','Total (reviewed candidate)'),money(f.total)]])+
-  note(T('支払状況','Payment status'),feeStatus(f))+note(T('書類日付','Evidence date'),f.date)+note(T('原本記載額','Printed total'),f.printed===null?'—':yen(f.printed))+
-  '<p>'+link(f.link,T('入居費用PDFを開く','Open fee PDF'))+'</p>'+note(T('費用確認メモ（原文）','Fee review note (source text)'),f.note):'<p>'+T('費用書類未登録','Fee evidence unavailable')+'</p>')+
-  note(T('台帳確認メモ（原文）','Register review note (source text)'),r.legacyNote)+note(T('契約確認メモ（原文）','Contract review note (source text)'),r.contractNote)+'</div></details>';
+  return '<div class="ops-doc-actions">'+link(r.contractLink,T('契約書','Contract'))+link(r.fee?.link,T('入居費用','Registration'))+
+  (state.page==='tenants'?'<button class="secondary" data-resident-popup="contact" data-resident-room="'+e(r.room)+'">'+T('連絡先','Contacts')+'</button><button class="secondary" data-resident-popup="fees" data-resident-room="'+e(r.room)+'">'+T('入居費用詳細','Move-in charges')+'</button>':'')+'</div>';
  }
- const norm=v=>String(v).normalize('NFKC').toLowerCase().replace(/\s+/g,'');const filtered=()=>data.rooms.filter(r=>norm([r.room,...r.names,r.contact.residentPhone,r.contact.emergency,r.contact.emergencyPhone].join(' ')).includes(norm(query)));
- function roomTable(){return table([T('部屋','Room'),T('入居者名（台帳）','Resident names (register)'),T('人数','Residents'),T('状態','Status'),T('契約開始','Contract start'),T('満了','Expiry'),T('残日数','Days remaining'),T('更新通知目安','Renewal notice date'),T('家賃/月','Rent/month'),T('共益費/月','Management/month'),T('登録料','Registration'),T('確認事項','Review flags'),T('詳細','Details')],filtered().map(r=>[e(r.room),e(r.names.join(' / ')||'—'),e(r.count),status(r),dt(r.start),dt(r.expiry),countdown(r),dt(r.renewal),money(r.rent),money(r.management),money(r.registration),r.flags.map(k=>'<div style="font-size:12px;color:#855c11">'+esc(flagLabel(k))+'</div>').join('')||'—',details(r)]));}
+ function residentPopup(r,type){
+  const f=r.fee,c=r.contact;
+  const title=type==='contact'?T('連絡先・契約確認','Contacts & contract review'):T('入居費用・確認','Move-in charges & review');
+  let dialog=$('ops-resident-dialog');
+  if(!dialog){dialog=document.createElement('dialog');dialog.id='ops-resident-dialog';document.body.append(dialog)}
+  const contact=note(T('入居者電話','Resident phone'),c.residentPhone)+note(T('緊急連絡先','Emergency contact'),c.emergency)+note(T('緊急電話','Emergency phone'),c.emergencyPhone)+note(T('続柄','Relationship'),c.relationship)+note(T('台帳上の入居日','Legacy move-in'),r.moveIn)+note(T('契約署名日','Signature date'),r.signature)+note(T('契約確認メモ','Contract review note'),r.contractNote)+note(T('台帳確認メモ','Register review note'),r.legacyNote);
+  const fee=f?table([T('項目','Item'),T('金額','Amount')],[[T('登録料','Registration'),money(f.registration)],[T('初月家賃','Initial rent'),money(f.rent)],[T('初月共益費','Initial management'),money(f.management)],[T('翌月前払い','Next-month advance'),money(f.advance)],[T('合計（照合候補）','Total (reviewed candidate)'),money(f.total)]])+note(T('支払状況','Payment status'),feeStatus(f))+note(T('書類日付','Evidence date'),f.date)+note(T('原本記載額','Printed total'),f.printed===null?'—':yen(f.printed))+note(T('費用確認メモ','Fee review note'),f.note):'<p>'+T('費用書類未登録','Fee evidence unavailable')+'</p>';
+  dialog.innerHTML='<div class="ops-dialog-header"><strong>'+e(r.room)+' · '+e(opsDisplayNames(r))+'</strong><button id="ops-resident-close" class="secondary">'+T('閉じる','Close')+'</button></div><h3>'+title+'</h3>'+(type==='contact'?'<p class="muted">'+T('手書きの連絡先候補・未確認','Handwritten contact candidates, unverified')+'</p>'+contact:fee);
+  $('ops-resident-close').onclick=()=>dialog.close();dialog.scrollTop=0;if(!dialog.open)dialog.showModal();
+ }
+ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-resident-popup]');if(!b||opsDeveloper||!data?.enabled)return;const r=data.rooms.find(x=>x.room===b.dataset.residentRoom);if(r)residentPopup(r,b.dataset.residentPopup)});
+ const norm=v=>String(v).normalize('NFKC').toLowerCase().replace(/\s+/g,'');const filtered=()=>data.rooms.filter(r=>norm([r.room,...r.names,...(r.englishNames||[]),r.contact.residentPhone,r.contact.emergency,r.contact.emergencyPhone].join(' ')).includes(norm(query)));
+ function roomTable(){return table([T('部屋','Room'),T('入居者名（台帳）','Resident names (register)'),T('人数','Residents'),T('状態','Status'),T('契約開始','Contract start'),T('満了','Expiry'),T('残日数','Days remaining'),T('更新通知目安','Renewal notice date'),T('家賃/月','Rent/month'),T('共益費/月','Management/month'),T('登録料','Registration'),T('確認事項','Review flags'),T('書類・詳細','Documents & details')],filtered().map(r=>[e(r.room),e(opsDisplayNames(r)),e(r.count),status(r),dt(r.start),dt(r.expiry),countdown(r),dt(r.renewal),money(r.rent),money(r.management),money(r.registration),r.flags.map(k=>'<div style="font-size:12px;color:#855c11">'+esc(flagLabel(k))+'</div>').join('')||'—',details(r)]));}
  function actual(){
   const title=state.page==='properties'?header('物件管理','Properties','実データ確認モード（読み取り専用）','Actual review mode (read only)'):header('契約・入居者管理','Contracts & tenants','実データ確認モード（読み取り専用）','Actual review mode (read only)');
-  let html=title+'<section class="card"><div class="actions"><button id="s08-reload" class="secondary">'+T('再読込','Refresh')+'</button></div><p class="muted">'+T('承認済みの本番台帳ではありません。請求・入金の確定には照合が必要です。','Migration review, not an approved production register. Charges and payments require separate reconciliation.')+'</p>';
+  let html=title+'<section class="card"><p class="muted">'+T('承認済みの本番台帳ではありません。請求・入金の確定には照合が必要です。','Migration review, not an approved production register. Charges and payments require separate reconciliation.')+'</p>';
   if(busy)html+='<p>'+T('読込中…','Loading…')+'</p>';
   else if(error)html+='<p style="color:#a32020">'+T('接続エラー。管理者設定・データを確認してください。架空データは表示しません。','Could not load. Check owner settings and review data. No synthetic fallback.')+'</p>';
   else if(!data)html+='<p>'+T('実データを読み込んでください。','Load actual records to begin.')+'</p>';
@@ -408,14 +453,14 @@ let opsDeveloper=false,opsReviewCache=null,opsReviewBusy=false,opsReviewError=fa
   html+='</section>';
   if(data?.enabled&&!busy&&!error){
    if(selected('BAM'))html+='<div class="grid">'+metric(T('管理室数','Rooms'),data.counts.rooms,T('台帳','Register'))+metric(T('入居室数','Occupied rooms'),data.counts.occupied+' / '+data.counts.rooms,T('台帳時点','Snapshot'))+metric(T('入居者数','Residents'),data.counts.residents,T('台帳時点','Snapshot'))+metric(T('契約条件照合済','Checked terms'),data.counts.terms,T('署名済み書類','Signed evidence'))+'</div>'+
-   card(T('Bamboo 部屋・契約一覧','Bamboo room & contract register'),'<label for="s08-search">'+T('部屋番号・氏名検索','Search room or resident')+'</label><input id="s08-search" type="search" value="'+esc(query)+'" style="max-width:320px;margin-bottom:12px"><p class="muted">'+T('更新通知目安は満了の1暦月前。45日以内は赤色。氏名は台帳表記（未確定箇所あり）。','Renewal notice deadline is one calendar month before expiry. Red at 45 days or fewer. Names are register spellings and may require review.')+'</p><div id="s08-rooms">'+roomTable()+'</div>')+
-   card(T('退去履歴（照合中）','Departure history (under review)'),table([T('部屋','Room'),T('入居者（台帳）','Resident (register)'),T('入居日','Move-in'),T('退去日','Departure'),T('確認メモ（原文）','Review note (source text)')],data.history.map(r=>[e(r.room),e(r.names.join(' / ')),dt(r.moveIn),dt(r.departure),e(r.note)])));
+   card(T('Bamboo 部屋・契約一覧','Bamboo room & contract register'),'<label for="s08-search">'+T('部屋番号・氏名検索','Search room or resident')+'</label><input id="s08-search" type="search" value="'+esc(query)+'" style="max-width:320px;margin-bottom:12px"><p class="muted">'+T('更新通知目安は満了の1暦月前。45日以内は赤色。英語氏名はふりがなのローマ字表記（正式表記未確認）。読み不明の場合は日本語。','Renewal notice deadline is one calendar month before expiry. Red at 45 days or fewer. English names are kana-based romanizations, not verified official spellings. Missing readings retain Japanese.')+'</p><div id="s08-rooms">'+roomTable()+'</div>')+
+   opsDepartureCard(data.history);
    if(selected('CHO'))html+=card(T('CHOKO 請求先台帳','CHOKO billing accounts'),'<p class="muted">'+T('旧台帳の配賦率・請求先候補。契約期間・個別入居状況は未確認。','Legacy billing-account and allocation candidates. Contract dates and occupancy are not confirmed.')+'</p>'+table([T('請求先ID','Account ID'),T('旧区画','Legacy unit'),T('請求先','Account name'),T('区分','Type'),T('面積 (m²)','Area (m²)'),T('配賦率','Allocation ratio'),T('確認メモ（原文）','Review note (source text)')],data.choko.map(r=>[e(r.key),e(r.label),e(r.name),r.internal?T('社内配賦','Internal allocation'):T('外部請求先候補','External account candidate'),e(r.area),r.ratio===null?'—':esc((r.ratio*100).toFixed(1)+'%'),e(r.note)])));
    if(selected('HIK'))html+=card(T('HIKARI 請求先','HIKARI billing account'),'<p class="muted">'+T('過去請求書からの請求先・金額。契約期間・入金状況は未確認。','Account and amount evidenced by past invoices; contract dates and payment status unconfirmed.')+'</p>'+table([T('請求先','Account'),T('最新請求月','Latest billing cycle'),T('請求額（税込）','Billed gross'),T('確認月数','Evidence months')],data.hikari.map(r=>[e(r.key.replace(/_/g,' ')),dt(r.latest.cycle),money(r.latest.gross),e(r.months)])));
   }
   $('view').innerHTML=html;
   $('notice').textContent=T('非公開・実データ確認（読み取り専用）。他の業務画面は架空テスト／履歴レポートのままです。','Private actual-data review (read only). Other operational screens remain synthetic / historical reporting.');
-  $('s08-reload').disabled=busy;$('s08-reload').onclick=opsLoad;
+  
   if($('s08-search'))$('s08-search').oninput=ev=>{query=ev.target.value;$('s08-rooms').innerHTML=roomTable()};
  }
  function load(){if(busy)return;busy=true;error=false;data=null;render();const done=r=>{busy=false;if(mode==='actual')data=r;render()},fail=()=>{busy=false;error=true;data=null;render()};if(typeof google==='undefined'||!google.script?.run){fail();return}google.script.run.withSuccessHandler(done).withFailureHandler(fail).stage08Registry();}
@@ -447,30 +492,35 @@ function opsLoad(){
   return header('運営概要','Operations overview','台帳・過去請求書に基づく確認用','Register and historical invoice evidence')+
    '<div class="grid">'+metric(t('Bamboo 入居率','Bamboo occupancy'),c.rooms?(100*c.occupied/c.rooms).toFixed(1)+'%':'—',c.occupied+' / '+c.rooms+' · '+r.snapshot)+metric(t('対象月 外部請求額','Selected cycle billed gross'),sum===null?'—':yen(sum),state.month)+metric(t('実入金','Cash received'),'—',t('銀行照合未実施','Bank reconciliation pending'))+metric(t('利益','Profit'),'—',t('費用未確定','Accounting expenses unverified'))+'</div>'+
    card(t('契約更新モニター','Contract renewal monitor'),'<p>'+t('3暦月以内の満了・期限超過。更新期限は満了の1暦月前。','Expiring within three calendar months, plus overdue. Renewal deadline is one calendar month before expiry.')+' '+e(r.today)+' → '+e(d.renewals.limit)+'</p>'+
-    (items.length?tab([['部屋','Room'],['入居者','Residents'],['満了','Expiry'],['更新期限','Renewal deadline'],['残日数','Days left'],['状態','Status'],['詳細','Details']],items.map(x=>[e(x.room),e(x.names.join(' / ')),e(x.expiry),e(x.renewal),e(x.days),'<span class="badge '+(x.renewal<=r.today?'warn':'ok')+'">'+(x.renewal<=r.today?t('期限到来・要確認','Deadline reached · verify'):t('更新準備','Prepare renewal'))+'</span>','<button class="secondary" data-ops-room="'+e(x.room)+'">'+t('詳細','Details')+'</button>'])):'<p>'+t('対象の確認済契約なし','No checked contracts in window')+'</p>')+
+    (items.length?tab([['部屋','Room'],['入居者','Residents'],['満了','Expiry'],['更新期限','Renewal deadline'],['残日数','Days left'],['状態','Status'],['詳細','Details']],items.map(x=>[e(x.room),e(opsDisplayNames(x)),e(x.expiry),e(x.renewal),e(x.days),'<span class="badge '+(x.renewal<=r.today?'warn':'ok')+'">'+(x.renewal<=r.today?t('期限到来・要確認','Deadline reached · verify'):t('更新準備','Prepare renewal'))+'</span>','<button class="secondary" data-ops-room="'+e(x.room)+'">'+t('詳細','Details')+'</button>'])):'<p>'+t('対象の確認済契約なし','No checked contracts in window')+'</p>')+
     '<p class="muted">'+t('契約条件未照合：','Unchecked occupied contracts: ')+e(d.renewals.unverified)+' · '+t('更新済みかは未確認。','Renewal completion not verified.')+'</p>');
  }
  function utility(d){const rows=d.utility.filter(x=>pick(x.property)&&(!utilMonth||x.month===utilMonth)),months=[...new Set(d.utility.map(x=>x.month))].sort().reverse();
- return card(t('光熱費台帳','Supplier bill register'),'<label>'+t('供給月','Supplier month')+'</label><select id="ops-util-month"><option value="">'+t('全期間','All months')+'</option>'+months.map(x=>'<option '+(x===utilMonth?'selected':'')+'>'+e(x)+'</option>').join('')+'</select><p>'+t('電力2種を別管理。重複除外は請求に使用しません。','Separate power types. Excluded duplicates are not used for billing.')+'</p>'+
- tab([['物件','Property'],['供給月','Supplier month'],['旧請求月','Legacy cycle'],['種類','Type'],['開始','Start'],['終了','End'],['使用量','Usage'],['税込','Gross'],['税額','Tax'],['状態','Status'],['原本','Original']],rows.map(x=>[e(x.property),e(x.month),e(x.cycle),e(x.type),e(x.start),e(x.end),e(x.usage+' '+x.unit),m(x.gross),m(x.tax),e(x.status),open(x.link)])))+
+ return card(t('光熱費台帳','Supplier bill register'),'<label>'+t('供給月','Supplier month')+'</label><select id="ops-util-month"><option value="">'+t('全期間','All months')+'</option>'+months.map(x=>'<option '+(x===utilMonth?'selected':'')+'>'+e(x)+'</option>').join('')+'</select><p>'+t('電力2種を別管理。原本税額を保持し、内税試算は参考のみ。重複除外は請求に使用しません。','Separate power types. Printed tax is preserved; calculated tax is reference only. Excluded duplicates are not used for billing.')+'</p>'+
+ tab([['物件','Property'],['供給月','Supplier month'],['旧請求月','Legacy cycle'],['種類','Type'],['開始','Start'],['終了','End'],['使用量','Usage'],['税込','Gross'],['原本税額','Printed tax'],['内税10%（試算）','Included 10% (preview)'],['状態','Status'],['原本','Original']],rows.map(x=>[e(x.property),e(x.month),e(x.cycle),e(x.type),e(x.start),e(x.end),e(x.usage+' '+x.unit),m(x.gross),m(x.tax),m(x.taxPreview),e(x.status),open(x.link)])))+
  (selected('CHO')?card(t('CHOKO 水道確認','CHOKO water check'),tab([['供給月','Supplier month'],['水道書類','Water evidence']],months.map(x=>[e(x),d.utility.some(y=>y.property==='CHOKO'&&y.month===x&&/water/i.test(y.type)&&!/duplicate|excluded/i.test(y.status))?t('あり','Present (review)'):t('なし／未受領・対象外を確認','None recorded · confirm missing vs not due')]))):'');}
  const invoiceRows=d=>d.invoices.filter(x=>pick(x.property)&&x.cycle===state.month);
  function historical(d){return card(t('過去請求書','Historical invoices'),tab([['物件','Property'],['部屋・請求先','Room/account'],['発行日','Issue date'],['税込','Gross'],['税額','Tax'],['区分','Class'],['状態','Review'],['原本','Original']],invoiceRows(d).map(x=>[e(x.property),e(x.account),e(x.date),m(x.gross),m(x.tax),e(x.classification),e(x.status),open(x.link)])))}
+ function utilityTaxPanel(){
+ const field=(id,label)=>'<div><label for="'+id+'">'+label+'</label><input id="'+id+'" type="number" min="0" max="100000000" step="1" placeholder="0"></div>';
+ return card(t('光熱費内税（10%・試算）','Included utility tax (10% · preview)'),'<p>'+t('電気・水道の請求税込額を入力（対象外は0）。家賃・共益費の金額は変更しません。税は合計額から逆算し、試算では円未満切捨て。','Enter allocated tenant electricity and water gross amounts; enter 0 if not applicable. Rent and common fees remain unchanged. Included tax is calculated once on the combined gross; preview rounds down to whole yen.')+'</p><div class="filters">'+field('ops-tax-power1',t('電気①（税込）','Power 1 (gross)'))+field('ops-tax-power2',t('電気②（税込）','Power 2 (gross)'))+field('ops-tax-water',t('水道（税込）','Water (gross)'))+'</div><div id="ops-tax-result" role="status" class="muted">'+t('全ての項目を入力してください。','Enter all three amounts.')+'</div><p class="muted">'+t('配賦・税端数ルールの確認前。実請求には保存しません。','Allocation and rounding approval pending; not saved to actual invoices.')+'</p>');
+ }
  function billing(d){const v=draftKey===state.month?draft:null;return card(t('次回請求・試算','Draft billing review'),'<p>'+blocked()+' '+t('Bamboo：10日発行・翌月家賃・前月光熱費。CHOKO/HIKARI：当月末日。','Bamboo: 10th, next-month rent, prior-month utilities. CHOKO/HIKARI: current month end.')+'</p><button id="ops-draft" class="primary" '+(draftBusy?'disabled':'')+'>'+t('下書き候補を計算','Calculate draft candidates')+'</button>'+
  (draftBusy?'<p>'+t('計算中…','Calculating…')+'</p>':draftError?'<p>'+t('計算不可','Calculation unavailable')+'</p>':'')+
  (v?tab([['物件','Property'],['発行日','Issue date'],['家賃対象','Rent period'],['光熱費対象','Utility month']],Object.entries(v.plan).filter(([k])=>pick(k)).map(([k,x])=>[e(k),e(x.issue),e(x.rent),e(x.utility)]))+
- (selected('BAM')?'<h4>Bamboo</h4>'+tab([['部屋','Room'],['入居者','Residents'],['家賃候補','Rent candidate'],['共益費候補','Management candidate'],['前払照合','Advance review'],['状態','Status']],v.bamboo.map(x=>[e(x.room),e(x.names.join(' / ')),m(x.rent),m(x.management),x.advanceReview?t('必要','Required'):'—',blocked()]))+'<p>'+t('供給月書類：','Supplier evidence rows: ')+v.bambooEvidence.length+' · '+t('全15室の日別履歴・電力2種・税・前払照合が必要。','All 15 room-day histories, both power types, tax and advance reconciliation required.')+'</p>':'')+
+ (selected('BAM')?'<h4>Bamboo</h4>'+tab([['部屋','Room'],['入居者','Residents'],['家賃候補','Rent candidate'],['共益費候補','Management candidate'],['前払照合','Advance review'],['状態','Status']],v.bamboo.map(x=>[e(x.room),e(opsDisplayNames(x)),m(x.rent),m(x.management),x.advanceReview?t('必要','Required'):'—',blocked()]))+'<p>'+t('供給月書類：','Supplier evidence rows: ')+v.bambooEvidence.length+' · '+t('全15室の日別履歴・電力2種・税・前払照合が必要。','All 15 room-day histories, both power types, tax and advance reconciliation required.')+'</p>':'')+
  (selected('CHO')?'<h4>CHOKO</h4><p>'+t('供給月書類：','Supplier evidence rows: ')+v.chokoEvidence.length+' · '+t('電力・水道判定・配賦端数・税額確認が必要。','Confirm power, water decision, allocation rounding and tax.')+'</p>':'')+
- (selected('HIK')?'<h4>HIKARI</h4>'+tab([['請求先','Account'],['前回請求額（参考）','Last billed (reference)']],v.hikari.map(x=>[e(x.key),m(x.latest.gross)]))+'<p>'+t('現契約・料金の承認が必要。','Current charge and terms require approval.')+'</p>':''):'')+'<p>'+t('保存・発行・送信なし。','No save, issuance or sending.')+'</p>')+historical(d)}
+ (selected('HIK')?'<h4>HIKARI</h4>'+tab([['請求先','Account'],['前回請求額（参考）','Last billed (reference)']],v.hikari.map(x=>[e(x.key),m(x.latest.gross)]))+'<p>'+t('現契約・料金の承認が必要。','Current charge and terms require approval.')+'</p>':''):'')+'<p>'+t('保存・発行・送信なし。','No save, issuance or sending.')+'</p>')+(selected('BAM')||selected('CHO')?utilityTaxPanel():'')+historical(d)}
  function payments(d){return card(t('銀行照合待ち','Awaiting bank reconciliation'),'<p>'+t('入金データ未登録。残高は未確定。差額入力は試算のみ。','Bank data not imported; outstanding balance unknown. Differences are preview-only.')+'</p>'+
  tab([['物件','Property'],['請求先','Account'],['請求額','Billed'],['受取額（試算）','Received (review)'],['差額（受取－請求）','Difference'],['原本','Original']],invoiceRows(d).filter(x=>x.classification==='EXTERNAL').map((x,i)=>[e(x.property),e(x.account),m(x.gross),x.gross===null?'—':'<input type="number" min="0" step="1" max="100000000" placeholder="'+e(x.gross)+'" data-ops-pay="'+i+'" data-gross="'+x.gross+'">','<span id="ops-pay-'+i+'">—</span>',open(x.link)])))+
- (selected('BAM')?card(t('入居時費用（管理者確認）','Move-in fees (owner confirmation)'),tab([['部屋','Room'],['入居者','Residents'],['登録料','Registration'],['初月家賃','Initial rent'],['初月共益費','Initial management'],['翌月前払','Next advance'],['支払状態','Status']],reg(d).rooms.filter(x=>x.count&&x.fee).map(x=>[e(x.room),e(x.names.join(' / ')),m(x.fee.registration),m(x.fee.rent),m(x.fee.management),m(x.fee.advance),e(x.fee.status==='PAID_CONFIRMED_BY_OWNER'?t('支払済・銀行未照合','Paid per owner; bank unverified'):x.fee.status)]))):'')}
- function settlements(d){return card(t('退去履歴','Departure history'),'<p>'+t('履歴は精算済みを意味しません。使用月家賃は日割返金なし、共益費は実日数、光熱費は入退去日と供給期間の重複で算定。','History does not prove settlement. Rent is not prorated for occupied months; management uses actual days; utilities overlap occupancy and supplier dates.')+'</p>'+tab([['部屋','Room'],['入居者','Residents'],['入居','Move-in'],['退去','Departure'],['確認メモ','Review note'],['精算','Settlement']],reg(d).history.filter(()=>selected('BAM')).map(x=>[e(x.room),e(x.names.join(' / ')),e(x.moveIn),e(x.departure),e(x.note),blocked()])));}
+ (selected('BAM')?card(t('入居時費用（管理者確認）','Move-in fees (owner confirmation)'),tab([['部屋','Room'],['入居者','Residents'],['登録料','Registration'],['初月家賃','Initial rent'],['初月共益費','Initial management'],['翌月前払','Next advance'],['支払状態','Status']],reg(d).rooms.filter(x=>x.count&&x.fee).map(x=>[e(x.room),e(opsDisplayNames(x)),m(x.fee.registration),m(x.fee.rent),m(x.fee.management),m(x.fee.advance),e(x.fee.status==='PAID_CONFIRMED_BY_OWNER'?t('支払済・銀行未照合','Paid per owner; bank unverified'):x.fee.status)]))):'')}
+ function settlements(d){return selected('BAM')?opsDepartureCard(reg(d).history):card(t('退去履歴','Departure history'),'<p>'+t('対象物件の退去履歴なし','No departure history for selected property')+'</p>');}
  function documents(d){return card(t('書類アーカイブ','Document archive'),'<label>'+t('ファイル名検索','Search file name')+'</label><input id="ops-doc-search" value="'+esc(docQuery)+'" type="search" style="max-width:360px"><p>'+t('原本を開きDriveで印刷。自動分類・OCR・移動は未実装。','Open originals and print in Drive. Automatic filing, OCR and moves are not implemented.')+'</p>'+tab([['ファイル','File'],['確認状態','Review state'],['原本','Original']],d.documents.filter(x=>x.name.toLowerCase().includes(docQuery.toLowerCase().trim())).map(x=>[e(x.name),e(x.status),open(x.link)])));}
  function settings(d){return card(t('接続と安全設定','Connection & safety'),'<p>'+e(d?.registry?.enabled?t('機密レビュー接続済（読み取り専用）','Confidential review connected (read only)'):status())+'</p>'+refresh()+'<p>'+t('発行・メール：無効。所有者以外の拒否とDrive共有を確認。','Issuance and email disabled. Verify non-owner denial and Drive sharing.')+'</p>')+card(t('開発テスト','Developer tests'),'<p>'+t('架空テスト専用。','Synthetic data only.')+'</p><button id="ops-dev" class="secondary">'+t('開発テストを開く','Open developer tests')+'</button>')}
  function closing(){return card(t('処理前確認','Pre-close review'),tab([['項目','Step'],['状態','Status']],[[t('契約・入居状況','Contracts & occupancy'),t('当月履歴要確認','Current timeline pending')],[t('供給会社請求','Supplier bills'),t('対象月書類を確認','Check applicable month')],[t('税・配賦・前払','Tax, allocation, advance'),t('承認待ち','Approval pending')],[t('銀行照合','Bank reconciliation'),t('未登録','Not imported')],[t('発行・送信','Issuance & email'),blocked()]]))}
  render=()=>{
  prior();
+ $('pilot-panel').style.display=state.page==='settings'?'block':'none';
  if(opsDeveloper){const box=document.createElement('section');box.className='card';box.innerHTML='<strong>'+t('開発テスト（架空データのみ）','Developer tests (synthetic only)')+'</strong> <button id="ops-exit" class="secondary">'+t('運営画面に戻る','Exit developer tests')+'</button>';$('view').prepend(box);$('ops-exit').onclick=()=>{opsDeveloper=false;opsReviewAttempted=false;state.page='settings';render()};return}
  const view=$('view'),history=$('ops-history'),d=opsReviewCache;
  $('notice').textContent=t('非公開・移行レビュー（読み取り専用）。実請求・メール送信は無効。','Private migration review (read only). Live issuance and email disabled.');
@@ -484,6 +534,11 @@ function opsLoad(){
  if($('ops-util-month'))$('ops-util-month').onchange=ev=>{utilMonth=ev.target.value;render()};
  if($('ops-doc-search'))$('ops-doc-search').oninput=ev=>{docQuery=ev.target.value;const pos=ev.target.selectionStart;render();$('ops-doc-search').focus();$('ops-doc-search').setSelectionRange(pos,pos)};
  for(const b of view.querySelectorAll('[data-ops-pay]'))b.oninput=()=>{const n=Number(b.value);$('ops-pay-'+b.dataset.opsPay).textContent=b.value!==''&&Number.isSafeInteger(n)&&n>=0&&n<=100000000?yen(n-Number(b.dataset.gross)):'—'};
+ if($('ops-tax-result')){
+  const fields=['ops-tax-power1','ops-tax-power2','ops-tax-water'].map(id=>$(id));
+  const calculateTax=()=>{const valid=fields.every(f=>f.value!==''&&Number.isSafeInteger(Number(f.value))&&Number(f.value)>=0&&Number(f.value)<=100000000);if(!valid){$('ops-tax-result').textContent=t('全ての項目に有効な整数を入力してください。','Enter valid whole-yen amounts in all three fields.');return}const gross=fields.reduce((a,f)=>a+Number(f.value),0),tax=Math.floor(gross/11);$('ops-tax-result').textContent=t('税込合計：','Gross total: ')+yen(gross)+' · '+t('うち消費税10%：','Included 10% tax: ')+yen(tax)+' · '+t('税抜：','Net: ')+yen(gross-tax)};
+  fields.forEach(f=>f.oninput=calculateTax);
+ }
  if($('ops-draft'))$('ops-draft').onclick=()=>{if(draftBusy)return;draftBusy=true;draftError=false;draft=null;draftKey=state.month;render();const fail=()=>{draftBusy=false;draftError=true;render()};if(typeof google==='undefined'||!google.script?.run){fail();return}google.script.run.withSuccessHandler(x=>{draftBusy=false;draft=opsDeveloper?null:x;render()}).withFailureHandler(fail).opsDraftPreview(draftKey)};
  if(!opsReviewAttempted){opsReviewAttempted=true;setTimeout(()=>{if(!opsDeveloper)opsLoad()},0)}
  };render();
