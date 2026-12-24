@@ -759,7 +759,7 @@ function stage08Registry_(){
     }
     if(count&&bamboo.some(h=>String(h[1])===room&&h[20]==='DEPARTED_FY2026'&&date(h[10])&&date(r[3])&&date(h[10])>=date(r[3])))flags.push('OCCUPANCY_OVERLAP');
     const days=checked?Math.round((Date.parse(expiry+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000):null;
-    const renewal=checked?new Date(Date.parse(expiry+'T00:00:00Z')-30*86400000).toISOString().slice(0,10):null;
+    const renewal=checked?opsShiftMonth_(expiry,-1):null;
     return {room,count,names,moveIn:date(r[3]),start,expiry,signature,checked,rent,management,registration,days,renewal,flags,legacyNote:asText(r[21]),contractNote:asText(c?.[12]),contractLink:stage08Link_(c?.[13]),contact:{residentPhone:asText(c?.[8]),emergency:asText(c?.[9]),emergencyPhone:asText(c?.[10]),relationship:asText(c?.[11])},fee};
   }).sort((a,b)=>Number(a.room)-Number(b.room));
   if([...evidence.keys(),...fees.keys(),...collections.keys()].some(k=>!current.has(k)))throw new Error('Unmatched evidence room.');
@@ -785,4 +785,57 @@ function verifyStage08A(){
   assertOwner_();const d=stage08Registry_(), c=d.counts;
   console.log('STAGE08A READY: '+c.rooms+' rooms; '+c.occupied+' occupied; '+c.residents+' residents; '+c.terms+' checked terms; '+c.fees+' fee records; '+c.history+' history rows; '+c.choko+' Choko accounts; '+c.hikari+' Hikari accounts. Read only.');
   console.log('Confidential view '+(PropertiesService.getScriptProperties().getProperty('REVIEW_TENANTS_ENABLED')==='TRUE'?'enabled':'disabled')+'. No private identifiers logged.');
+}
+
+/* Consolidated owner-only operational review. No production writes. */
+S08_HEADERS.REVIEW_UtilityPDF=['supplier_month_or_period_end_month','invoice_cycle','property','type','period_start','period_end','usage','usage_unit','gross_yen','tax_yen','source_file','source_drive_id','page','review_status'];
+S08_HEADERS.REVIEW_SourceFiles=['Source file','Drive reference (private)','Type','Review state'];
+function opsShiftMonth_(date,offset){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isInteger(offset))throw new Error('Invalid calendar date.');
+  const [y,m,d]=date.split('-').map(Number), t=new Date(Date.UTC(y,m-1+offset,1));
+  const last=new Date(Date.UTC(t.getUTCFullYear(),t.getUTCMonth()+1,0)).getUTCDate();
+  t.setUTCDate(Math.min(d,last));return t.toISOString().slice(0,10);
+}
+function opsRenewals_(registry){
+  const limit=opsShiftMonth_(registry.today,3);
+  return {limit,items:registry.rooms.filter(r=>r.count&&r.checked&&r.expiry<=limit).sort((a,b)=>a.expiry.localeCompare(b.expiry)),unverified:registry.rooms.filter(r=>r.count&&!r.checked).length};
+}
+function opsOriginal_(value){
+  const s=String(value||'').trim();
+  if(/^[A-Za-z0-9_-]{10,}$/.test(s))return 'https://drive.google.com/file/d/'+s+'/view';
+  const m=s.match(/^https:\/\/(drive\.google\.com\/file\/d|docs\.google\.com\/(?:document|spreadsheets|presentation)\/d)\/([A-Za-z0-9_-]{10,})(?:\/[^?#]*)?(?:\?[^#]*)?$/);
+  return m?'https://'+m[1]+'/'+m[2]+(m[1].startsWith('drive')?'/view':'/edit'):null;
+}
+function opsReviewData(){
+  assertOwner_();
+  if(PropertiesService.getScriptProperties().getProperty('REVIEW_TENANTS_ENABLED')!=='TRUE')return {registry:{enabled:false}};
+  const db=stage08ReviewBook_(),registry={enabled:true,...stage08Registry_()}, read=n=>stage08Rows_(db,n);
+  const safeMonth=v=>v instanceof Date?Utilities.formatDate(v,'Asia/Tokyo','yyyy-MM'):String(v||'');
+  const utility=read('REVIEW_UtilityPDF').map(r=>({month:safeMonth(r[0]),cycle:safeMonth(r[1]),property:String(r[2]),type:String(r[3]),start:stage08Date_(r[4]),end:stage08Date_(r[5]),usage:String(r[6]??''),unit:String(r[7]??''),gross:stage08Money_(r[8]),tax:stage08Money_(r[9]),file:String(r[10]),link:opsOriginal_(r[11]),page:String(r[12]),status:String(r[13])}));
+  const invoices=read('REVIEW_InvoicePDF').map(r=>({cycle:safeMonth(r[0]),property:String(r[1]),date:stage08Date_(r[2]),page:String(r[3]),account:String(r[4]),gross:stage08Money_(r[5]),tax:stage08Money_(r[6]),classification:String(r[7]),file:String(r[8]),link:opsOriginal_(r[9]),status:String(r[10])}));
+  const documents=read('REVIEW_SourceFiles').map(r=>({name:String(r[0]),link:opsOriginal_(r[1]),type:String(r[2]),status:String(r[3])}));
+  return {registry,renewals:opsRenewals_(registry),utility,invoices,documents};
+}
+function opsDraftPlan_(month){
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw new Error('Invalid issue month.');
+  const next=opsShiftMonth_(month+'-01',1), prev=opsShiftMonth_(month+'-01',-1);
+  const end=d=>new Date(Date.parse(opsShiftMonth_(d,1)+'T00:00:00Z')-86400000).toISOString().slice(0,10);
+  return {BAMBOO:{issue:month+'-10',rent:next.slice(0,7),rentStart:next,rentEnd:end(next),utility:prev.slice(0,7)},CHOKO:{issue:end(month+'-01'),utility:month},HIKARI:{issue:end(month+'-01'),rent:month}};
+}
+function opsDraftPreview(month){
+  assertOwner_();const d=opsReviewData();if(!d.registry.enabled)throw new Error('Confidential review disabled.');
+  const plan=opsDraftPlan_(month), p=plan.BAMBOO;
+  const bamboo=d.registry.rooms.filter(r=>r.count).map(r=>{
+    const full=r.checked&&r.moveIn&&r.moveIn<=p.rentStart&&r.start<=p.rentStart&&r.expiry>=p.rentEnd&&!r.flags.includes('OCCUPANCY_OVERLAP')&&!r.flags.includes('RESIDENT_COUNT_MISMATCH');
+    return {room:r.room,names:r.names,rent:full?r.rent:null,management:full?r.management:null,advanceReview:!!r.fee?.advance,blocked:true};
+  });
+  const evidence=(property,month)=>d.utility.filter(x=>x.property===property&&x.month===month&&!/duplicate|excluded/i.test(x.status));
+  return {plan,bamboo,bambooEvidence:evidence('BAMBOO',p.utility),chokoEvidence:evidence('CHOKO',plan.CHOKO.utility),hikari:d.registry.hikari,blocked:true};
+}
+function verifySasayaConsolidated(){
+  assertOwner_();verifyStage08A();
+  const db=stage08ReviewBook_();
+  const n=stage08Rows_(db,'REVIEW_UtilityPDF').length, i=stage08Rows_(db,'REVIEW_InvoicePDF').length, f=stage08Rows_(db,'REVIEW_SourceFiles').length;
+  if(opsShiftMonth_('2027-03-31',-1)!=='2027-02-28'||opsShiftMonth_('2028-01-31',1)!=='2028-02-29'||opsDraftPlan_('2027-01').BAMBOO.rent!=='2027-02'||opsDraftPlan_('2026-12').CHOKO.issue!=='2026-12-31')throw new Error('Calendar fixture failed.');
+  console.log('CONSOLIDATED REVIEW READY: '+n+' supplier rows; '+i+' invoice rows; '+f+' archive rows. Calendar checks passed. No issuance or email.');
 }
