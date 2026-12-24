@@ -572,3 +572,28 @@ function stage06UtilityTest(){
 function verifyStage06Utility(){
  const r=stage06UtilityTest();console.log('STAGE 06 UTILITY: '+r.tests.length+' synthetic checks passed; no database writes.');
 }
+
+/** Stage 07: read-only aggregate reporting from explicitly configured migration review workbook. */
+function stage07Report(){
+  assertOwner_();
+  const id=PropertiesService.getScriptProperties().getProperty('REVIEW_DB_ID');
+  if(!id)return {configured:false,rows:[]};
+  if(id===PropertiesService.getScriptProperties().getProperty('DB_ID'))throw new Error('Reporting workbook must be separate from the pilot database.');
+  const db=SpreadsheetApp.openById(id);
+  const setting=db.getSheetByName('Settings');
+  if(!setting)throw new Error('Review safety settings unavailable.');
+  const s=Object.fromEntries(setting.getDataRange().getDisplayValues().slice(1).map(r=>[r[0],String(r[1]).trim().toLowerCase()]));
+  if(s.environment!=='migration_review'||s.issue_enabled!=='false'||s.email_enabled!=='false')throw new Error('Review safety settings not confirmed.');
+  const sh=db.getSheetByName('REVIEW_MonthlyMetrics');
+  if(!sh)throw new Error('Reporting table unavailable.');
+  const header=['billing_cycle','property','external_billed_gross_yen','internal_allocation_gross_yen','supplier_power_gross_yen','supplier_water_gross_yen','invoice_pages','utility_coverage','data_status'];
+  if(sh.getLastRow()>1500||JSON.stringify(sh.getRange(1,1,1,header.length).getDisplayValues()[0])!==JSON.stringify(header))throw new Error('Reporting schema mismatch.');
+  const rows=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,header.length).getValues():[];
+  const seen=new Set(), money=v=>{if(v==='')return null;if(typeof v!=='number'||!Number.isSafeInteger(v)||v<0)throw new Error('Invalid report amount.');return v;};
+  return {configured:true,rows:rows.filter(r=>r[0]!=='').map(r=>{
+    const month=String(r[0]),property=String(r[1]), key=month+'|'+property;
+    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||!['BAMBOO','CHOKO','HIKARI'].includes(property)||seen.has(key)||r[8]!=='REVIEW_ONLY'||!['SOURCE_PRESENT','NOT_IN_SCOPE','POWER_SOURCE_MISSING'].includes(r[7]))throw new Error('Invalid or duplicate report row.');
+    seen.add(key);return {month,property,billed:money(r[2]),internal:money(r[3]),power:money(r[4]),water:money(r[5]),pages:money(r[6]),coverage:String(r[7])};
+  })};
+}
+function verifyStage07(){const r=stage07Report();console.log(r.configured?'STAGE07 READY: '+r.rows.length+' aggregate rows (read only).':'STAGE07: configure REVIEW_DB_ID in script properties.');}
