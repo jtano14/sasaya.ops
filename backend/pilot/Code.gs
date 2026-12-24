@@ -823,22 +823,42 @@ function opsPaymentTestUpdate(key,expected,received){
   const hits=opsReviewData().invoices.filter(x=>x.testKey===key&&x.classification==='EXTERNAL'&&x.gross!==null);
   if(hits.length!==1)throw new Error('Invoice missing or ambiguous.');
   const x=hits[0], prop=PropertiesService.getScriptProperties(), k='OPS_PAY_TEST_'+key;
-  if(x.testReceived!==expected)throw new Error('State changed. Refresh.');
+  if(x.testReceived!==(expected??null))throw new Error('State changed. Refresh.');
   if(received===null)prop.deleteProperty(k);else{opsPaymentAdjustment_(x.gross,received);prop.setProperty(k,String(received));}
-  return {key,received,adjustment:received===null?null:opsPaymentAdjustment_(x.gross,received)};
+  return {key,received,confirmed:received!==null,adjustment:received===null?null:opsPaymentAdjustment_(x.gross,received)};
  }finally{lock.releaseLock()}
 }
 function opsSettlementEvidence_(h,utility){
  return !!h.departure&&['POWER_GENERAL','POWER_LOW'].every(type=>utility.some(u=>u.property==='BAMBOO'&&u.type===type&&u.start&&u.end&&u.start<=h.departure&&u.end>=h.departure&&u.gross!==null));
 }
+function opsSettlementEntry_(entry){
+ if(!entry)throw new Error('Missing settlement values.');
+ const amount=v=>Number.isSafeInteger(v)&&Math.abs(v)<=100000000;
+ if(entry.version!==2){
+  const keys=['rent','commonPaid','utility','rentExtra','commonExtra','utilityExtra'];
+  if(keys.some(k=>!amount(entry[k]))||['rent','commonPaid','utility'].some(k=>entry[k]<0))throw new Error('Invalid legacy settlement.');
+  return Object.fromEntries(keys.map(k=>[k,entry[k]]));
+ }
+ if(!amount(entry.commonPaid)||entry.commonPaid<0||!entry.lines||typeof entry.lines!=='object')throw new Error('Invalid common fee paid.');
+ const clean={version:2,commonPaid:entry.commonPaid,lines:{}};
+ for(const cat of ['rent','common','utility']){
+  const list=entry.lines[cat];
+  if(!Array.isArray(list)||list.length>10)throw new Error('Invalid line count.');
+  clean.lines[cat]=list.map(r=>{
+   if(!r||typeof r.month!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(r.month)||typeof r.description!=='string'||r.description.length>60||!amount(r.amount))throw new Error('Enter a valid month, description and whole-yen amount.');
+   return {month:r.month,description:r.description.trim(),amount:r.amount};
+  });
+ }
+ return clean;
+}
 function opsSettlementCalc_(h,entry){
- const vals=['rent','commonPaid','utility','rentExtra','commonExtra','utilityExtra'];
- if(!entry||vals.some(k=>!Number.isSafeInteger(entry[k])||Math.abs(entry[k])>100000000)||['rent','commonPaid','utility'].some(k=>entry[k]<0))throw new Error('Invalid settlement values.');
+ const v=opsSettlementEntry_(entry);
  if(!h.departure||!h.moveIn||h.moveIn>h.departure||h.management===null)throw new Error('Missing historical departure or fee.');
  const month=h.departure.slice(0,7), first=month+'-01', next=opsShiftMonth_(first,1);
  const day=v=>Date.parse(v+'T00:00:00Z')/86400000, days=day(next)-day(first), occupied=day(h.departure)-Math.max(day(first),day(h.moveIn))+1;
  const commonDue=Math.ceil(h.management*occupied/days);
- const net=-entry.rent+commonDue-entry.commonPaid+entry.utility+entry.rentExtra+entry.commonExtra+entry.utilityExtra;
+ const extras=v.version===2?Object.values(v.lines).flat().reduce((n,r)=>n+r.amount,0):-v.rent+v.utility+v.rentExtra+v.commonExtra+v.utilityExtra;
+ const net=commonDue-v.commonPaid+extras;
  return {days,occupied,commonDue,net};
 }
 function opsSettlementDraftTest(key,entry){
@@ -851,8 +871,9 @@ function opsSettlementDraftTest(key,entry){
   const h=hits[0],p=PropertiesService.getScriptProperties(),k='OPS_SETTLE_DRAFT_'+key;
   if(entry===null){p.deleteProperty(k);return {key,draft:null}}
   const calc=opsSettlementCalc_(h,entry), approved=entry.approved===true&&h.utilityEvidence===true;
-  const clean=Object.fromEntries(['rent','commonPaid','utility','rentExtra','commonExtra','utilityExtra'].map(k=>[k,entry[k]]));
+  const clean=opsSettlementEntry_(entry);
   const draft={...clean,...calc,approved};
+  if(Utilities.newBlob(JSON.stringify(draft)).getBytes().length>8000)throw new Error('Settlement draft too large. Shorten descriptions.');
   p.setProperty(k,JSON.stringify(draft));return {key,draft};
  }finally{lock.releaseLock()}
 }
@@ -868,8 +889,9 @@ function opsReviewData(){
    const matches=lineRows.filter(r=>safeMonth(r[0])===x.cycle&&String(r[1])===x.property&&String(r[2])===x.account&&stage08Money_(r[3])===x.gross&&r[11]==='PDF_LINES_CHECKED');
    if(matches.length===1){const r=matches[0], v=r.slice(4,10).map(stage08Money_);if(v.every(n=>n!==null)&&v.slice(0,5).reduce((a,b)=>a+b,0)===x.gross){x.lines={rent:v[0],management:v[1],power:v[2],water:v[3],other:v[4],tax:v[5]};}}
    x.testKey=opsInvoiceKey_(x);const raw=props.getProperty('OPS_PAY_TEST_'+x.testKey);
-   x.testReceived=raw===null?null:Number(raw);
-   x.testAdjustment=x.testReceived===null?null:opsPaymentAdjustment_(x.gross,x.testReceived);
+   x.testConfirmed=raw!=null&&/^(0|[1-9]\d*)$/.test(raw)&&Number.isSafeInteger(Number(raw))&&Number(raw)<=100000000&&x.gross!=null;
+   x.testReceived=x.testConfirmed?Number(raw):null;
+   x.testAdjustment=x.testConfirmed?opsPaymentAdjustment_(x.gross,x.testReceived):null;
   }
   for(const h of registry.history){h.utilityEvidence=opsSettlementEvidence_(h,utility);const raw=props.getProperty('OPS_SETTLE_DRAFT_'+h.testKey);h.draft=raw?JSON.parse(raw):null;if(h.draft){try{const c=opsSettlementCalc_(h,h.draft);if(!h.utilityEvidence||c.net!==h.draft.net||c.commonDue!==h.draft.commonDue)h.draft.approved=false;}catch(_){h.draft.approved=false;}}}
   const documents=read('REVIEW_SourceFiles').map(r=>({name:String(r[0]),link:opsOriginal_(r[1]),type:String(r[2]),status:String(r[3])}));
@@ -881,12 +903,18 @@ function opsDraftPlan_(month){
   const end=d=>new Date(Date.parse(opsShiftMonth_(d,1)+'T00:00:00Z')-86400000).toISOString().slice(0,10);
   return {BAMBOO:{issue:month+'-10',rent:next.slice(0,7),rentStart:next,rentEnd:end(next),utility:prev.slice(0,7)},CHOKO:{issue:end(month+'-01'),utility:month},HIKARI:{issue:end(month+'-01'),rent:month}};
 }
+function opsDraftRates_(r,p){
+ const valid=r.checked&&Number.isSafeInteger(r.rent)&&Number.isSafeInteger(r.management)&&r.moveIn&&r.moveIn<=p.rentStart&&r.start<=p.rentStart&&!r.flags.includes('RESIDENT_COUNT_MISMATCH');
+ const renewal=!!(valid&&r.expiry<p.rentEnd), overlap=r.flags.includes('OCCUPANCY_OVERLAP');
+ // Forecast only: existing signed rates may be shown assuming renewal/continuation, not issued.
+ return {rent:valid?r.rent:null,management:valid?r.management:null,renewalPending:renewal,occupancyReview:overlap};
+}
 function opsDraftPreview(month){
   assertOwner_();const d=opsReviewData();if(!d.registry.enabled)throw new Error('Confidential review disabled.');
   const plan=opsDraftPlan_(month), p=plan.BAMBOO;
   const bamboo=d.registry.rooms.filter(r=>r.count).map(r=>{
-    const full=r.checked&&r.moveIn&&r.moveIn<=p.rentStart&&r.start<=p.rentStart&&r.expiry>=p.rentEnd&&!r.flags.includes('OCCUPANCY_OVERLAP')&&!r.flags.includes('RESIDENT_COUNT_MISMATCH');
-    return {room:r.room,names:r.names,englishNames:r.englishNames,rent:full?r.rent:null,management:full?r.management:null,advanceReview:!!r.fee?.advance,blocked:true};
+    const rates=opsDraftRates_(r,p);
+    return {room:r.room,names:r.names,englishNames:r.englishNames,...rates,advanceReview:!!r.fee?.advance,blocked:true};
   });
   const evidence=(property,month)=>d.utility.filter(x=>x.property===property&&x.month===month&&!/duplicate|excluded/i.test(x.status));
   const bambooEvidence=evidence('BAMBOO',p.utility), chokoEvidence=evidence('CHOKO',plan.CHOKO.utility);
@@ -911,6 +939,11 @@ function verifySasayaConsolidated(){
   if(opsShiftMonth_('2027-03-31',-1)!=='2027-02-28'||opsShiftMonth_('2028-01-31',1)!=='2028-02-29'||opsDraftPlan_('2027-01').BAMBOO.rent!=='2027-02'||opsDraftPlan_('2026-12').CHOKO.issue!=='2026-12-31')throw new Error('Calendar fixture failed.');
   if(opsUtilityIncludedTax_(11000)!==1000||opsUtilityIncludedTax_(10000)!==909||opsRomanName_('カナ テスト')!=='Kana Tesuto')throw new Error('Review calculation fixture failed.');
   if(opsPaymentAdjustment_(100,90)!==10||opsPaymentAdjustment_(100,110)!==-10)throw new Error('Payment fixture failed.');
+  const h={departure:'2026-12-15',moveIn:'2026-01-01',management:31000}, lines={rent:[{month:'2027-01',description:'Refund',amount:-42500},{month:'2027-02',description:'Refund',amount:-42500}],common:[{month:'2027-01',description:'Refund',amount:-23000}],utility:[{month:'2026-11',description:'Power',amount:4000},{month:'2026-12',description:'Power',amount:5000}]};
+  if(opsSettlementCalc_(h,{version:2,commonPaid:31000,lines}).net!==-115000)throw new Error('Multi-line settlement fixture failed.');
+  const r={checked:true,rent:42500,management:23100,moveIn:'2026-01-01',start:'2026-01-01',expiry:'2027-01-15',flags:[]};
+  const projection=opsDraftRates_(r,opsDraftPlan_('2027-01').BAMBOO);
+  if(!projection.renewalPending||projection.rent+projection.management!==65600)throw new Error('Renewal projection fixture failed.');
   console.log('CONSOLIDATED REVIEW READY: '+n+' supplier rows; '+i+' invoice rows; '+f+' archive rows. Calendar checks passed. No issuance or email.');
 }
 
