@@ -494,3 +494,81 @@ function stage05Seed(){
 function verifyStage05(){
  const r=stage05Status();console.log('STAGE 05: '+r.documents.length+' verified synthetic PDFs; '+r.missing+' missing; '+r.migration.groups.filter(g=>g.ready).length+' / 12 migration folders ready.');
 }
+
+
+// Stage 06B: Bamboo utility service-period allocation (deterministic candidate rule).
+// Do not use an invoice/receipt month or today's occupants as a proxy for liability.
+// All dates are inclusive Japan calendar dates (ISO YYYY-MM-DD); no local-time arithmetic.
+// No database writes, issuance or email. Approval and historical coverage are required upstream.
+function bamIsoDay_(s){
+ if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s))throw new Error('Invalid ISO date.');
+ const n=Date.parse(s+'T00:00:00Z');
+ if(!Number.isFinite(n)||new Date(n).toISOString().slice(0,10)!==s)throw new Error('Invalid calendar date.');
+ return n/86400000;
+}
+function bamAllocatePeriod_(bills,rooms){
+ if(!Array.isArray(bills)||bills.length!==2||!Array.isArray(rooms)||rooms.length!==15)throw new Error('Two verified meter bills and all 15 rooms required.');
+ const kinds=new Set(), billIds=new Set();let total=0,start,end;
+ for(const b of bills){
+  if(!b||!['POWER_4L','POWER_5L'].includes(b.kind)||kinds.has(b.kind)||typeof b.billId!=='string'||!b.billId||billIds.has(b.billId)||b.approved!==true||!Number.isSafeInteger(b.grossYen)||b.grossYen<0||b.grossYen>100000000)throw new Error('Missing, duplicate or unapproved meter bill.');
+  const a=bamIsoDay_(b.periodStart),z=bamIsoDay_(b.periodEnd);
+  if(z<a||z-a+1>366)throw new Error('Invalid utility service period.');
+  if(start!==undefined&&(a!==start||z!==end))throw new Error('Meter periods do not match; review before consolidation.');
+  start=a;end=z;kinds.add(b.kind);billIds.add(b.billId);total+=b.grossYen;
+ }
+ const days=end-start+1,full=Math.ceil(total*3/75),daily=Math.ceil(total*3/(75*days)),allocations=[],unitSummaries=[];
+ const unitIds=new Set();
+ for(const room of rooms){
+  if(!room||typeof room.unitId!=='string'||!/^BAM-(20[2-9]|21[0-6])$/.test(room.unitId)||unitIds.has(room.unitId)||room.historyVerified!==true||!Array.isArray(room.occupancies))throw new Error('Incomplete or duplicate occupancy history.');
+  unitIds.add(room.unitId);
+  // A room-day has one liable billing contract. Two co-residents on that contract share
+  // the same charge. Different liable contracts on one day are an exception, never double-billed.
+  const slots=new Map();
+  for(const o of room.occupancies){
+   if(!o||typeof o.contractId!=='string'||!o.contractId||typeof o.billingPartyId!=='string'||!o.billingPartyId)throw new Error('Occupancy has no liable contract or billing party.');
+   const a=bamIsoDay_(o.startDate),z=o.endDate===null||o.endDate===''?Infinity:bamIsoDay_(o.endDate);
+   if(z<a)throw new Error('Departure before move-in.');
+   for(let d=Math.max(a,start);d<=Math.min(z,end);d++){
+    const prev=slots.get(d);
+    if(prev&&(prev.contractId!==o.contractId||prev.billingPartyId!==o.billingPartyId))throw new Error('Conflicting liability on same room-day; review turnover.');
+    slots.set(d,{contractId:o.contractId,billingPartyId:o.billingPartyId});
+   }
+  }
+  const groups=new Map();for(const [d,o] of slots){const key=JSON.stringify([o.contractId,o.billingPartyId]);if(!groups.has(key))groups.set(key,{...o,days:0});groups.get(key).days++;}
+  let charged=0;
+  for(const g of groups.values()){
+   const amountYen=g.days===days?full:daily*g.days;
+   charged+=amountYen;allocations.push({unitId:room.unitId,contractId:g.contractId,billingPartyId:g.billingPartyId,days:g.days,amountYen});
+  }
+  unitSummaries.push({unitId:room.unitId,occupiedDays:slots.size,vacantDays:days-slots.size,chargedYen:charged});
+ }
+ const tenantRecoveryYen=allocations.reduce((s,x)=>s+x.amountYen,0);
+ const companyBalanceYen=total-tenantRecoveryYen;
+ if(companyBalanceYen<0)throw new Error('Rounding exceeds supplier total; review.');
+ return {periodStart:bills[0].periodStart,periodEnd:bills[0].periodEnd,days,totalYen:total,fullRoomYen:full,dailyRoomYen:daily,tenantRecoveryYen,companyBalanceYen,allocations,unitSummaries};
+}
+function bamUtilityFixtures_(){
+ const bills=[{billId:'SYN-4L',kind:'POWER_4L',grossYen:120000,periodStart:'2026-10-01',periodEnd:'2026-10-31',approved:true},{billId:'SYN-5L',kind:'POWER_5L',grossYen:30000,periodStart:'2026-10-01',periodEnd:'2026-10-31',approved:true}];
+ const rooms=Array.from({length:15},(_,i)=>({unitId:'BAM-'+(202+i),historyVerified:true,occupancies:[]}));
+ const occ=(id,start,end='')=>({contractId:'SYN-C-'+id,billingPartyId:'SYN-P-'+id,startDate:start,endDate:end});
+ const tests=[],check=(label,expected,actual)=>{if(actual!==expected)throw new Error('Utility test failed: '+label);tests.push({label,expected,actual});};
+ let r;
+ rooms[0].occupancies=[occ('AFTER','2026-11-01')];r=bamAllocatePeriod_(bills,rooms);check('AFTER_PERIOD',0,r.tenantRecoveryYen);
+ rooms[0].occupancies=[occ('MID','2026-10-20')];r=bamAllocatePeriod_(bills,rooms);check('MID_DAYS',12,r.allocations[0].days);check('MID_CHARGE',2328,r.tenantRecoveryYen);
+ rooms[0].occupancies=[occ('FULL','2026-09-01')];r=bamAllocatePeriod_(bills,rooms);check('FULL',6000,r.tenantRecoveryYen);
+ rooms[0].occupancies=[occ('LAST','2026-10-31')];r=bamAllocatePeriod_(bills,rooms);check('LAST_DAY',194,r.tenantRecoveryYen);
+ rooms[0].occupancies=[occ('OLD','2026-09-01','2026-10-10'),occ('NEW','2026-10-20')];r=bamAllocatePeriod_(bills,rooms);check('OLD_DAYS',10,r.allocations[0].days);check('NEW_DAYS',12,r.allocations[1].days);check('VACANT_DAYS',9,r.unitSummaries[0].vacantDays);check('RECONCILE',150000,r.tenantRecoveryYen+r.companyBalanceYen);
+ rooms[0].occupancies=[occ('DUAL','2026-09-01'),occ('DUAL','2026-09-01')];r=bamAllocatePeriod_(bills,rooms);check('CO_RESIDENTS',6000,r.tenantRecoveryYen);
+ const blocked=(label,call)=>{let failed=false;try{call();}catch(e){failed=true;}check(label,true,failed);};rooms[0].occupancies=[occ('A','2026-09-01','2026-10-20'),occ('B','2026-10-20')];blocked('CONFLICT',()=>bamAllocatePeriod_(bills,rooms));
+ rooms[0].occupancies=[];rooms[1].historyVerified=false;blocked('MISSING_HISTORY',()=>bamAllocatePeriod_(bills,rooms));rooms[1].historyVerified=true;
+ blocked('UNAPPROVED_BILL',()=>bamAllocatePeriod_([bills[0],{...bills[1],approved:false}],rooms));
+ blocked('MISMATCHED_PERIOD',()=>bamAllocatePeriod_([bills[0],{...bills[1],periodEnd:'2026-10-30'}],rooms));
+ blocked('INVALID_DATE',()=>bamAllocatePeriod_([bills[0],{...bills[1],periodEnd:'2026-02-30'}],rooms));
+ return {tests,fullRoomYen:6000,dailyRoomYen:194,supplierTotalYen:150000,periodStart:'2026-10-01',periodEnd:'2026-10-31'};
+}
+function stage06UtilityTest(){
+ assertOwner_();pilotDatabase_();return bamUtilityFixtures_();
+}
+function verifyStage06Utility(){
+ const r=stage06UtilityTest();console.log('STAGE 06 UTILITY: '+r.tests.length+' synthetic checks passed; no database writes.');
+}
