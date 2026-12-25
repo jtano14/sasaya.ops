@@ -1,0 +1,172 @@
+/**
+ * SASAYA incoming document pilot. Add as a separate Apps Script file, Intake.gs.
+ * Enable advanced Drive API v3 and Gmail API v1 in Services.
+ * Set INTAKE_SENDER locally in Script Properties. No private identifiers in source.
+ * Run setupSasayaIntake, runSasayaIntake, verifySasayaIntake, then enableSasayaIntake.
+ * Review only: never writes utility/invoice/payment ledgers or sends email.
+ */
+const INTAKE_LABEL_='SASAYA Intake', INTAKE_DONE_='SASAYA-OCR-Scanned';
+const INTAKE_QUERY_='{subject:Bamboo subject:Choko subject:Hikari subject:バンブー subject:長光 subject:光}';
+const INTAKE_HEADERS_=['sha256','received_jst','sender','subject','property_candidate','document_type','subject_month_hint','original_name','original_drive_url','ocr_drive_url','ocr_candidates_json','status','review_note','source_message_id'];
+function intakeOwner_(event){
+  if(!event)return assertOwner_();
+  const p=PropertiesService.getScriptProperties(), effective=String(Session.getEffectiveUser().getEmail()||'').toLowerCase(), active=String(Session.getActiveUser().getEmail()||'').toLowerCase();
+  if(!effective||effective!==OWNER.toLowerCase()||(active&&active!==effective)||String(event.triggerUid||'')!==p.getProperty('INTAKE_TRIGGER_UID')||p.getProperty('INTAKE_ENABLED')!=='TRUE')throw new Error('Intake trigger authorization failed.');
+  return effective;
+}
+function intakePrivate_(f,actor){
+  const owner=f.getOwner();
+  if(f.isTrashed()||!owner||String(owner.getEmail()).toLowerCase()!==actor||f.getSharingAccess()!==DriveApp.Access.PRIVATE||[...f.getEditors(),...f.getViewers()].some(u=>String(u.getEmail()).toLowerCase()!==actor))throw new Error('Intake storage must be owner-only.');
+  return f;
+}
+function intakeFolder_(parent,name,actor){
+  const it=parent.getFoldersByName(name);
+  if(!it.hasNext())return intakePrivate_(parent.createFolder(name),actor);
+  const f=intakePrivate_(it.next(),actor);if(it.hasNext())throw new Error('Duplicate intake folder.');return f;
+}
+function intakeContext_(actor,create){
+  const p=PropertiesService.getScriptProperties(), sender=String(p.getProperty('INTAKE_SENDER')||'').trim().toLowerCase();
+  if(!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(sender))throw new Error('Set INTAKE_SENDER to the approved sender address.');
+  if(p.getProperty('REVIEW_TENANTS_ENABLED')!=='TRUE')throw new Error('Private review gate disabled.');
+  const id=p.getProperty('REVIEW_DB_ID'), rootId=p.getProperty('ROOT_ID');
+  if(!id||!rootId||id===p.getProperty('DB_ID'))throw new Error('Review database and archive IDs required.');
+  intakePrivate_(DriveApp.getFileById(id),actor);
+  const root=intakePrivate_(DriveApp.getFolderById(rootId),actor);
+  if(root.getName()!=='SASAYA Operations Center - PILOT')throw new Error('Wrong archive root.');
+  const db=SpreadsheetApp.openById(id), settings=db.getSheetByName('Settings');
+  if(!settings||settings.getLastRow()>100)throw new Error('Review settings unavailable.');
+  const rows=settings.getRange(1,1,settings.getLastRow(),2).getDisplayValues();
+  if(rows[0][0]!=='key'||rows[0][1]!=='value')throw new Error('Settings schema mismatch.');
+  const s={};for(const r of rows.slice(1)){const k=r[0].trim();if(!k)continue;if(Object.prototype.hasOwnProperty.call(s,k))throw new Error('Duplicate review setting.');s[k]=r[1].trim().toLowerCase();}
+  if(s.environment!=='migration_review'||s.issue_enabled!=='false'||s.email_enabled!=='false')throw new Error('Review safeguards not confirmed.');
+  let sh=db.getSheetByName('REVIEW_Intake');
+  if(!sh&&create){sh=db.insertSheet('REVIEW_Intake');sh.getRange(1,1,1,INTAKE_HEADERS_.length).setValues([INTAKE_HEADERS_]).setFontWeight('bold').setBackground('#245647').setFontColor('#ffffff').setWrap(true);sh.setFrozenRows(1);sh.setColumnWidths(1,INTAKE_HEADERS_.length,145);sh.setColumnWidth(11,330);sh.setColumnWidth(13,330);}
+  if(!sh||sh.getLastRow()<1||JSON.stringify(sh.getRange(1,1,1,INTAKE_HEADERS_.length).getDisplayValues()[0])!==JSON.stringify(INTAKE_HEADERS_))throw new Error('Intake sheet missing or schema changed.');
+  return {p,sender,root,sh,actor};
+}
+function intakeLabels_(create){
+  const labels=Gmail.Users.Labels.list('me').labels||[];
+  const get=name=>{const old=labels.find(x=>x.name===name);if(old)return old.id;if(!create)throw new Error('Run setupSasayaIntake.');return Gmail.Users.Labels.create({name,labelListVisibility:'labelShow',messageListVisibility:'show'},'me').id;};
+  return {inbox:get(INTAKE_LABEL_),done:get(INTAKE_DONE_)};
+}
+function setupSasayaIntake(){
+  const actor=assertOwner_(), lock=LockService.getScriptLock();lock.waitLock(30000);
+  try{
+    const c=intakeContext_(actor,true), labels=intakeLabels_(true);
+    const filters=Gmail.Users.Settings.Filters.list('me').filter||[];
+    const criteria={from:c.sender,hasAttachment:true,query:INTAKE_QUERY_};
+    const matches=filters.filter(f=>f.criteria&&f.criteria.from===criteria.from&&f.criteria.hasAttachment===true&&f.criteria.query===criteria.query);
+    const good=f=>(f.action?.addLabelIds||[]).includes(labels.inbox)&&(f.action?.removeLabelIds||[]).includes('SPAM')&&!f.action?.forward;
+    if(matches.length&&!matches.some(good))throw new Error('Matching Gmail filter exists with different actions. Review manually.');
+    if(!matches.some(good))Gmail.Users.Settings.Filters.create({criteria,action:{addLabelIds:[labels.inbox],removeLabelIds:['SPAM']}},'me');
+    if(!c.p.getProperty('INTAKE_START_DATE'))c.p.setProperty('INTAKE_START_DATE',Utilities.formatDate(new Date(Date.now()-86400000),'Asia/Tokyo','yyyy/MM/dd'));
+    console.log('Intake review sheet and sender-specific Gmail filter ready. No trigger installed.');
+  }finally{lock.releaseLock();}
+}
+function intakeClassify_(subject){
+  const t=String(subject).normalize('NFKC');
+  const properties=[['BAMBOO',/bamboo|バンブー/i],['CHOKO',/choko|長光/i],['HIKARI',/hikari|光ビル/i]].filter(x=>x[1].test(t));
+  const types=[['UTILITIES',/utilit|電気|水道|光熱/i],['PAYMENTS',/payment|remittance|入金|振込/i],['CONTRACT',/contract|契約/i],['DEPARTURE',/departure|move.?out|退去/i],['REGISTRATION',/registration|move.?in|入居|登録/i]].filter(x=>x[1].test(t));
+  const dates=[...t.matchAll(/\b(20\d{2})[-/ .](0?[1-9]|1[0-2])\b/g)].map(x=>x[1]+'-'+x[2].padStart(2,'0'));
+  return {property:properties.length===1?properties[0][0]:'Unclassified',type:types.length===1?types[0][0]:'UNCLASSIFIED',hint:new Set(dates).size===1?dates[0]:''};
+}
+function intakeExtract_(text,type){
+  if(type!=='UTILITIES')return {note:'Manual review: OCR text only; no automatic bank matching or posting.'};
+  const t=String(text).normalize('NFKC').replace(/[ \t\r\n]/g,'');
+  // Use independently labelled fields only. Never infer amounts from arbitrary numbers.
+  const nums=(s,re)=>[...s.matchAll(re)].map(m=>Number(m[1].replace(/,/g,''))).filter(n=>Number.isSafeInteger(n)&&n>=0);
+  const dates=(s,re)=>[...s.matchAll(re)].map(m=>m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0')).filter(v=>stage08Date_(v));
+  const blocks=t.split(/(?=大阪ガス電気ご使用量のお知らせ)/).filter(s=>/電気ご使用量のお知らせ/.test(s));
+  const read=s=>{
+    const gross=nums(s,/請求金額([0-9][0-9,]*)円/g),tax=nums(s,/内消費税([0-9][0-9,]*)円/g);
+    const months=[...s.matchAll(/(20\d{2})年(0?[1-9]|1[0-2])月分/g)].map(m=>m[1]+'-'+m[2].padStart(2,'0'));
+    const starts=dates(s,/電気ご使用期間(?:\([^)]*\))?(20\d{2})年(\d{1,2})月(\d{1,2})日[〜~～]/g);
+    const ends=dates(s,/[〜~～](20\d{2})年(\d{1,2})月(\d{1,2})日/g);
+    const usage=nums(s,/電気ご使用量(?:\([^)]*\))?([0-9][0-9,]*)kWh/gi);
+    const uniq=a=>[...new Set(a)],one=a=>uniq(a).length===1?uniq(a)[0]:null;
+    const general=/ベースプラン/.test(s),low=/動力用プラン/.test(s);
+    return {type:general!==low?(general?'POWER_GENERAL':'POWER_LOW'):null,supplierMonth:one(months),start:one(starts),end:one(ends),gross:one(gross),printedTax:one(tax),usageKwh:one(usage)};
+  };
+  return {note:'Unverified OCR candidates only. Compare each notice to original. Null means not safely extracted; other suppliers/layouts need manual review.',notices:blocks.length?blocks.map(read):[],grossTokens:nums(t,/請求金額([0-9][0-9,]*)円/g),taxTokens:nums(t,/内消費税([0-9][0-9,]*)円/g)};
+}
+function intakeCell_(v){return typeof v==='string'&&/^[=+\-@\t\r]/.test(v)?"'"+v:v;}
+function intakeHash_(blob){return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,blob.getBytes()).map(x=>('0'+((x+256)%256).toString(16)).slice(-2)).join('');}
+function intakeExistingFile_(folder,name,actor){
+  const files=folder.getFilesByName(name);if(!files.hasNext())return null;
+  const f=intakePrivate_(files.next(),actor);if(files.hasNext())throw new Error('Duplicate stored intake file.');return f;
+}
+function intakeProcess_(event){
+  const actor=intakeOwner_(event),lock=LockService.getScriptLock();if(!lock.tryLock(1000))return {busy:true};
+  try{
+    const c=intakeContext_(actor,false), labels=intakeLabels_(false), base=intakeFolder_(c.root,'08 Incoming Documents',actor);
+    const start=c.p.getProperty('INTAKE_START_DATE');if(!/^20\d\d\/\d\d\/\d\d$/.test(start||''))throw new Error('Intake start date missing.');
+    const epoch=Math.floor(Date.parse(start.replace(/\//g,'-')+'T00:00:00+09:00')/1000);
+    if(!Number.isFinite(epoch))throw new Error('Invalid intake start date.');
+    const q='after:'+epoch+' from:'+c.sender+' has:attachment -in:spam -in:trash';
+    const found=Gmail.Users.Messages.list('me',{labelIds:[labels.inbox],q:q+' -label:"'+INTAKE_DONE_+'"',maxResults:10}).messages||[];
+    const rows=c.sh.getLastRow()>1?c.sh.getRange(2,1,c.sh.getLastRow()-1,1).getDisplayValues():[],seen=new Set(rows.flat());
+    let saved=0,duplicates=0,errors=0,processed=0;
+    const started=Date.now();
+    for(const item of found){
+      if(Date.now()-started>150000)break;
+      const metadata=Gmail.Users.Messages.get('me',item.id,{format:'metadata'});
+      if((metadata.labelIds||[]).some(x=>x==='SPAM'||x==='TRASH'||x===labels.done))continue;
+      const msg=GmailApp.getMessageById(item.id), from=msg.getFrom().trim().toLowerCase();
+      const email=(from.match(/<([^<>]+)>\s*$/)||[])[1]||from;
+      if(email!==c.sender)continue;
+      const subject=msg.getSubject(), cls=intakeClassify_(subject), attachments=msg.getAttachments({includeInlineImages:false,includeAttachments:true});
+      let complete=true;
+      for(const a of attachments){
+        if(Date.now()-started>150000){complete=false;break;}
+        if(!/^(application\/pdf|image\/(jpeg|png|gif|bmp))$/i.test(a.getContentType())){complete=false;errors++;continue;}
+        if(a.getBytes().length>10000000){complete=false;errors++;continue;}
+        const hash=intakeHash_(a);if(seen.has(hash)){duplicates++;continue;}
+        const propFolder=intakeFolder_(base,cls.property,actor), originalFolder=intakeFolder_(propFolder,'Originals - Pending Review',actor), ocrFolder=intakeFolder_(propFolder,'OCR - Pending Review',actor);
+        const extension={'application/pdf':'.pdf','image/jpeg':'.jpg','image/png':'.png','image/gif':'.gif','image/bmp':'.bmp'}[a.getContentType().toLowerCase()];
+        const originalName=hash+extension, docName=hash+' OCR';
+        let original=intakeExistingFile_(originalFolder,originalName,actor);
+        if(!original)original=intakePrivate_(originalFolder.createFile(a.copyBlob().setName(originalName)),actor);
+        if(intakeHash_(original.getBlob())!==hash)throw new Error('Stored original hash mismatch.');
+        let doc=null,result={},status='OCR_PENDING_REVIEW',note='No ledger changes. Verify original and all extracted fields.';
+        try{
+          if(a.getBytes().length>2000000)throw new Error('OCR size limit.');
+          doc=intakeExistingFile_(ocrFolder,docName,actor);
+          if(!doc){const d=Drive.Files.create({name:docName,mimeType:'application/vnd.google-apps.document',parents:[ocrFolder.getId()]},a.copyBlob(),{ocrLanguage:'ja',fields:'id'});doc=intakePrivate_(DriveApp.getFileById(d.id),actor);}
+          const body=DocumentApp.openById(doc.getId()).getBody().getText();
+          if(!body.trim())throw new Error('No OCR text.');
+          result=intakeExtract_(body,cls.type);
+        }catch(_){status='OCR_ERROR_REVIEW';note='OCR failed or was empty. Original retained; manual review required.';errors++;}
+        const json=JSON.stringify(result);if(json.length>40000){status='OCR_ERROR_REVIEW';note='Candidate output too large. Review the OCR document directly.';}
+        c.sh.appendRow([hash,Utilities.formatDate(msg.getDate(),'Asia/Tokyo','yyyy-MM-dd HH:mm:ss'),email,subject,cls.property,cls.type,cls.hint,a.getName(),original.getUrl(),doc?doc.getUrl():'',json.length<=40000?json:'',status,note,item.id].map(intakeCell_));
+        SpreadsheetApp.flush();seen.add(hash);saved++;
+      }
+      if(complete&&attachments.length){Gmail.Users.Messages.modify({addLabelIds:[labels.done]},'me',item.id);processed++;}
+    }
+    const result={saved,duplicates,errors,processed};console.log(JSON.stringify(result));return result;
+  }finally{lock.releaseLock();}
+}
+function runSasayaIntake(){assertOwner_();return intakeProcess_(null);}
+function sasayaIntakeTrigger_(e){return intakeProcess_(e);}
+function verifySasayaIntake(){
+  const actor=assertOwner_(),c=intakeContext_(actor,false),labels=intakeLabels_(false);
+  const filters=Gmail.Users.Settings.Filters.list('me').filter||[];
+  if(!filters.some(f=>f.criteria?.from===c.sender&&f.criteria?.hasAttachment===true&&f.criteria?.query===INTAKE_QUERY_&&(f.action?.addLabelIds||[]).includes(labels.inbox)&&(f.action?.removeLabelIds||[]).includes('SPAM')&&!f.action?.forward))throw new Error('Sender-specific filter missing.');
+  if(c.sh.getLastRow()<2)throw new Error('No test attachment registered. Run intake and check label/start date.');
+  const rows=c.sh.getRange(2,1,c.sh.getLastRow()-1,INTAKE_HEADERS_.length).getDisplayValues();
+  if(!rows.some(r=>r[11]==='OCR_PENDING_REVIEW'&&r[9]))throw new Error('No successful OCR yet. Check the review sheet.');
+  const test=intakeClassify_('Bamboo utilities 2027-01');if(test.property!=='BAMBOO'||test.type!=='UTILITIES'||test.hint!=='2027-01')throw new Error('Classification fixture failed.');
+  console.log('Filter verified; '+rows.length+' intake attachment record(s). Review OCR against originals before enabling schedule.');
+}
+function enableSasayaIntake(){
+  assertOwner_();verifySasayaIntake();const p=PropertiesService.getScriptProperties(),lock=LockService.getScriptLock();lock.waitLock(30000);
+  try{
+    const existing=ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='sasayaIntakeTrigger_');
+    if(existing.length>1)throw new Error('Duplicate triggers. Remove extras manually.');
+    const t=existing[0]||ScriptApp.newTrigger('sasayaIntakeTrigger_').timeBased().everyMinutes(15).create();
+    p.setProperty('INTAKE_TRIGGER_UID',t.getUniqueId());p.setProperty('INTAKE_ENABLED','TRUE');console.log('Intake scheduled every 15 minutes; review-only.');
+  }finally{lock.releaseLock();}
+}
+function disableSasayaIntake(){
+  assertOwner_();const p=PropertiesService.getScriptProperties();p.setProperty('INTAKE_ENABLED','FALSE');
+  ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='sasayaIntakeTrigger_').forEach(t=>ScriptApp.deleteTrigger(t));p.deleteProperty('INTAKE_TRIGGER_UID');console.log('Intake schedule disabled.');
+}
