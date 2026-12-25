@@ -72,7 +72,8 @@ function intakeClassify_(subject){
 }
 function intakeExtract_(text,type){
   if(type!=='UTILITIES')return {note:'Manual review: OCR text only; no automatic bank matching or posting.'};
-  const t=String(text).normalize('NFKC').replace(/[ \t\r\n]/g,'');
+  const normalized=String(text).normalize('NFKC').replace(/稅/g,'税');
+  const t=normalized.replace(/[ \t\r\n]/g,'');
   // Use independently labelled fields only. Never infer amounts from arbitrary numbers.
   const nums=(s,re)=>[...s.matchAll(re)].map(m=>Number(m[1].replace(/,/g,''))).filter(n=>Number.isSafeInteger(n)&&n>=0);
   const dates=(s,re)=>[...s.matchAll(re)].map(m=>m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0')).filter(v=>stage08Date_(v));
@@ -81,13 +82,31 @@ function intakeExtract_(text,type){
     const gross=nums(s,/請求金額([0-9][0-9,]*)円/g),tax=nums(s,/内消費税([0-9][0-9,]*)円/g);
     const months=[...s.matchAll(/(20\d{2})年(0?[1-9]|1[0-2])月分/g)].map(m=>m[1]+'-'+m[2].padStart(2,'0'));
     const starts=dates(s,/電気ご使用期間(?:\([^)]*\))?(20\d{2})年(\d{1,2})月(\d{1,2})日[〜~～]/g);
-    const ends=dates(s,/[〜~～](20\d{2})年(\d{1,2})月(\d{1,2})日/g);
+    const ends=dates(s,/[〜~～-](20\d{2})年(\d{1,2})月(\d{1,2})日/g);
     const usage=nums(s,/電気ご使用量(?:\([^)]*\))?([0-9][0-9,]*)kWh/gi);
     const uniq=a=>[...new Set(a)],one=a=>uniq(a).length===1?uniq(a)[0]:null;
     const general=/ベースプラン/.test(s),low=/動力用プラン/.test(s);
     return {type:general!==low?(general?'POWER_GENERAL':'POWER_LOW'):null,supplierMonth:one(months),start:one(starts),end:one(ends),gross:one(gross),printedTax:one(tax),usageKwh:one(usage)};
   };
-  return {note:'Unverified OCR candidates only. Compare each notice to original. Null means not safely extracted; other suppliers/layouts need manual review.',notices:blocks.length?blocks.map(read):[],grossTokens:nums(t,/請求金額([0-9][0-9,]*)円/g),taxTokens:nums(t,/内消費税([0-9][0-9,]*)円/g)};
+  // OCR may read a multi-column form out of order. Expose repeated exact
+  // whole-yen lines as evidence only; never assign them to a meter or total.
+  const amounts=new Map();
+  for(const line of normalized.split(/\r?\n/)){
+    const m=line.trim().match(/^([0-9][0-9,]*)\s*円$/);
+    if(!m)continue;
+    const n=Number(m[1].replace(/,/g,''));if(Number.isSafeInteger(n))amounts.set(n,(amounts.get(n)||0)+1);
+  }
+  const repeatedWholeYen=[...amounts.entries()].filter(x=>x[1]>1).map(([yen,occurrences])=>({yen,occurrences}));
+  const warnings=[];
+  for(const m of normalized.matchAll(/(20\d{2})年(\d{1,2})月(\d{1,2})日\s*\((\d{1,3})日間\)/g)){
+    const end=m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');
+    if(!stage08Date_(end))warnings.push('Invalid OCR period-end date.');
+    const before=normalized.slice(Math.max(0,m.index-100),m.index);
+    const starts=[...before.matchAll(/(20\d{2})年(\d{1,2})月(\d{1,2})日\s*[~〜～-]/g)];
+    if(starts.length){const x=starts[starts.length-1];const start=x[1]+'-'+x[2].padStart(2,'0')+'-'+x[3].padStart(2,'0');
+      if(!stage08Date_(start)||!stage08Date_(end)||Math.round((Date.parse(end)-Date.parse(start))/86400000)+1!==Number(m[4]))warnings.push('OCR service dates conflict with printed day count; check original.');}
+  }
+  return {note:'Unverified OCR candidates only. Multi-column layout may scramble labels. Repeated whole-yen lines are evidence, not assigned charges. Compare each notice to original.',notices:blocks.map(read),grossTokens:nums(t,/請求金額([0-9][0-9,]*)円/g),taxTokens:nums(t,/内消費税([0-9][0-9,]*)円/g),repeatedWholeYen,warnings:[...new Set(warnings)]};
 }
 function intakeCell_(v){return typeof v==='string'&&/^[=+\-@\t\r]/.test(v)?"'"+v:v;}
 function intakeHash_(blob){return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,blob.getBytes()).map(x=>('0'+((x+256)%256).toString(16)).slice(-2)).join('');}
@@ -132,10 +151,9 @@ function intakeProcess_(event){
           if(a.getBytes().length>2000000)throw new Error('OCR size limit.');
           doc=intakeExistingFile_(ocrFolder,docName,actor);
           if(!doc){const d=Drive.Files.create({name:docName,mimeType:'application/vnd.google-apps.document',parents:[ocrFolder.getId()]},a.copyBlob(),{ocrLanguage:'ja',fields:'id'});doc=intakePrivate_(DriveApp.getFileById(d.id),actor);}
-          const body=DocumentApp.openById(doc.getId()).getBody().getText();
-          if(!body.trim())throw new Error('No OCR text.');
+          const body=intakeReadText_(doc);
           result=intakeExtract_(body,cls.type);
-        }catch(_){status='OCR_ERROR_REVIEW';note='OCR failed or was empty. Original retained; manual review required.';errors++;}
+        }catch(e){status='OCR_ERROR_REVIEW';note='OCR read/extraction failed. Original retained; retry permitted.';console.warn('OCR read/extraction: '+String(e.message||e).slice(0,300));errors++;}
         const json=JSON.stringify(result);if(json.length>40000){status='OCR_ERROR_REVIEW';note='Candidate output too large. Review the OCR document directly.';}
         c.sh.appendRow([hash,Utilities.formatDate(msg.getDate(),'Asia/Tokyo','yyyy-MM-dd HH:mm:ss'),email,subject,cls.property,cls.type,cls.hint,a.getName(),original.getUrl(),doc?doc.getUrl():'',json.length<=40000?json:'',status,note,item.id].map(intakeCell_));
         SpreadsheetApp.flush();seen.add(hash);saved++;
@@ -169,4 +187,44 @@ function enableSasayaIntake(){
 function disableSasayaIntake(){
   assertOwner_();const p=PropertiesService.getScriptProperties();p.setProperty('INTAKE_ENABLED','FALSE');
   ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='sasayaIntakeTrigger_').forEach(t=>ScriptApp.deleteTrigger(t));p.deleteProperty('INTAKE_TRIGGER_UID');console.log('Intake schedule disabled.');
+}
+
+/** Retry an existing error row in place. No new intake record, no ledger writes. */
+function intakeReadText_(doc){
+  let last;
+  for(let i=0;i<3;i++){
+    try{
+      const text=DocumentApp.openById(doc.getId()).getBody().getText();
+      if(text.trim())return text;
+      last=new Error('OCR document text is empty.');
+    }catch(e){last=e;}
+    if(i<2)Utilities.sleep(1500*(i+1));
+  }
+  throw last;
+}
+function retrySasayaIntake(){
+  const actor=assertOwner_(),lock=LockService.getScriptLock();lock.waitLock(30000);
+  try{
+    const c=intakeContext_(actor,false);
+    const base=intakeFolder_(c.root,'08 Incoming Documents',actor);
+    const rows=c.sh.getLastRow()>1?c.sh.getRange(2,1,c.sh.getLastRow()-1,INTAKE_HEADERS_.length).getDisplayValues():[];
+    let recovered=0,errors=0,attempted=0;
+    for(let i=0;i<rows.length&&attempted<5;i++){
+      const r=rows[i];if(r[11]!=='OCR_ERROR_REVIEW')continue;
+      attempted++;
+      try{
+        const hash=r[0];if(!/^[0-9a-f]{64}$/.test(hash)||!['BAMBOO','CHOKO','HIKARI','Unclassified'].includes(r[4]))throw new Error('Invalid review record.');
+        const prop=intakeFolder_(base,r[4],actor),originals=intakeFolder_(prop,'Originals - Pending Review',actor),ocr=intakeFolder_(prop,'OCR - Pending Review',actor);
+        const original=['.pdf','.jpg','.png','.gif','.bmp'].map(ext=>intakeExistingFile_(originals,hash+ext,actor)).filter(Boolean);
+        if(original.length!==1||intakeHash_(original[0].getBlob())!==hash)throw new Error('Original missing or hash mismatch.');
+        let doc=intakeExistingFile_(ocr,hash+' OCR',actor);
+        if(!doc){const blob=original[0].getBlob();if(blob.getBytes().length>2000000)throw new Error('OCR size limit.');const d=Drive.Files.create({name:hash+' OCR',mimeType:'application/vnd.google-apps.document',parents:[ocr.getId()]},blob,{ocrLanguage:'ja',fields:'id'});doc=intakePrivate_(DriveApp.getFileById(d.id),actor);}
+        const json=JSON.stringify(intakeExtract_(intakeReadText_(doc),r[5]));
+        if(json.length>40000)throw new Error('Candidate output too large.');
+        c.sh.getRange(i+2,10,1,4).setValues([[doc.getUrl(),json,'OCR_PENDING_REVIEW','Retried existing OCR. No ledger changes; verify all fields against original.'].map(intakeCell_)]);
+        recovered++;
+      }catch(e){errors++;console.warn('Retry row '+(i+2)+': '+String(e.message||e).slice(0,300));}
+    }
+    SpreadsheetApp.flush();console.log(JSON.stringify({attempted,recovered,errors}));if(errors)throw new Error('OCR retry still has errors. See preceding log.');
+  }finally{lock.releaseLock();}
 }
