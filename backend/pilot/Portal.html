@@ -356,7 +356,14 @@ render=()=>{previous();historyPanel();$('notice').textContent=T('非公開パイ
  render=()=>{prior();panel()};render();
 })();
 
-state.month=(()=>{const a=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit'}).formatToParts(new Date());return a.find(x=>x.type==='year').value+'-'+a.find(x=>x.type==='month').value})();$('month').value=state.month;
+// Default to the next billing cycle from the 15th (Japan time).
+// This changes the initial selection only, not the invoice issue-date rules.
+function opsDefaultBillingMonth(now=new Date()){
+ const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);
+ const get=type=>Number(parts.find(x=>x.type===type).value);
+ return new Date(Date.UTC(get('year'),get('month')-1+(get('day')>=15?1:0),1)).toISOString().slice(0,7);
+}
+state.month=opsDefaultBillingMonth();$('month').value=state.month;
 let opsDeveloper=false,opsReviewCache=null,opsReviewBusy=false,opsReviewError=false,opsReviewAttempted=false,opsSelectedRoom='';
 /* Stage 07: owner-only historical reports. No real data embedded in this file. */
 (()=>{
