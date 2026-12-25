@@ -235,3 +235,58 @@ function authorizeSasayaOcr(){
   ScriptApp.requireScopes(ScriptApp.AuthMode.FULL,['https://www.googleapis.com/auth/documents']);
   console.log('Google Docs authorization confirmed.');
 }
+
+/** Private portal review, only sanitized candidate fields; no raw OCR text. */
+function opsIntakeRows(){
+  const actor=assertOwner_(),c=intakeContext_(actor,false);
+  const rows=c.sh.getLastRow()>1?c.sh.getRange(2,1,c.sh.getLastRow()-1,INTAKE_HEADERS_.length).getDisplayValues():[];
+  return rows.filter(r=>r[5]==='UTILITIES').map(r=>{
+    let evidence={};try{evidence=JSON.parse(r[10]||'{}');}catch(_){}
+    return {key:r[0],received:r[1],property:r[4],filename:r[7],original:opsOriginal_(r[8]),ocr:opsOriginal_(r[9]),status:r[11],note:r[12],evidence};
+  });
+}
+function intakeBambooPair_(entry){
+  if(!entry||entry.confirmed!==true||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(entry.month||''))throw new Error('Verify original and enter supplier month.');
+  const start=stage08Date_(entry.start),end=stage08Date_(entry.end);
+  if(!start||!end||end.slice(0,7)!==entry.month||start>end||((Date.parse(end)-Date.parse(start))/86400000+1)>62)throw new Error('Invalid service period or supplier month.');
+  const integer=(v,min,max)=>{if(typeof v!=='number'||!Number.isSafeInteger(v)||v<min||v>max)throw new Error('Invalid whole-number field.');return v;};
+  if(!Array.isArray(entry.meters)||entry.meters.length!==2)throw new Error('Two power notices required.');
+  const meters=entry.meters.map((x,i)=>{
+    const gross=integer(x.gross,0,100000000),tax=integer(x.tax,0,gross),usage=integer(x.usage,0,100000000),page=integer(x.page,1,100);
+    return {type:i?'POWER_LOW':'POWER_GENERAL',gross,tax,usage,page};
+  });
+  const next=new Date(Date.parse(entry.month+'-01T00:00:00Z'));next.setUTCMonth(next.getUTCMonth()+1);
+  return {month:entry.month,cycle:next.toISOString().slice(0,7),start,end,meters};
+}
+/** Explicit owner approval moves only reviewed supplier evidence into the private
+ * review register used by draft billing. It cannot issue or send invoices. */
+function opsApproveBambooIntake(key,entry){
+  const actor=assertOwner_(),pair=intakeBambooPair_(entry),lock=LockService.getScriptLock();lock.waitLock(30000);
+  try{
+    const c=intakeContext_(actor,false);
+    if(!/^[a-f0-9]{64}$/.test(key||''))throw new Error('Invalid record.');
+    const rr=c.sh.getRange(2,1,Math.max(1,c.sh.getLastRow()-1),INTAKE_HEADERS_.length).getDisplayValues(),matches=rr.map((r,i)=>({r,i})).filter(x=>x.r[0]===key);
+    if(matches.length!==1)throw new Error('Intake record missing or duplicated.');
+    const {r,i}=matches[0];
+    if(r[4]!=='BAMBOO'||r[5]!=='UTILITIES'||r[11]!=='OCR_PENDING_REVIEW')throw new Error('Only a pending Bamboo utility record can be approved.');
+    const base=intakeFolder_(c.root,'08 Incoming Documents',actor),prop=intakeFolder_(base,'BAMBOO',actor),folder=intakeFolder_(prop,'Originals - Pending Review',actor);
+    const files=['.pdf','.jpg','.png','.gif','.bmp'].map(ext=>intakeExistingFile_(folder,key+ext,actor)).filter(Boolean);
+    if(files.length!==1||intakeHash_(files[0].getBlob())!==key)throw new Error('Original missing or hash mismatch.');
+    const db=SpreadsheetApp.openById(c.p.getProperty('REVIEW_DB_ID')),sh=db.getSheetByName('REVIEW_UtilityPDF'),old=stage08Rows_(db,'REVIEW_UtilityPDF');
+    const stamp='OWNER_APPROVED_INTAKE',source=files[0].getId();
+    const records=pair.meters.map(m=>[pair.month,pair.cycle,'BAMBOO',m.type,pair.start,pair.end,m.usage,'kWh',m.gross,m.tax,files[0].getName(),source,m.page,stamp]);
+    const normMonth=v=>v instanceof Date?Utilities.formatDate(v,'Asia/Tokyo','yyyy-MM'):String(v);
+    const active=old.filter(v=>v[2]==='BAMBOO'&&pair.meters.some(m=>m.type===v[3])&&!/duplicate|excluded/i.test(String(v[13])));
+    const conflict=active.filter(v=>normMonth(v[0])===pair.month||(stage08Date_(v[4])&&stage08Date_(v[5])&&stage08Date_(v[4])<=pair.end&&stage08Date_(v[5])>=pair.start));
+    const same=(v,w)=>normMonth(v[0])===w[0]&&normMonth(v[1])===w[1]&&v[2]===w[2]&&v[3]===w[3]&&stage08Date_(v[4])===w[4]&&stage08Date_(v[5])===w[5]&&Number(v[6])===w[6]&&v[7]===w[7]&&Number(v[8])===w[8]&&Number(v[9])===w[9]&&v[11]===source&&Number(v[12])===w[12]&&v[13]===stamp;
+    // Recover a prior partial execution only if both rows already match exactly.
+    if(conflict.length&&!(conflict.length===2&&records.every(w=>conflict.some(v=>same(v,w)))))throw new Error('An existing supplier month or service period overlaps. No rows added.');
+    if(!conflict.length){
+      if(sh.getLastRow()+2>1500)throw new Error('Review register capacity reached.');
+      const at=sh.getLastRow()+1;sh.getRange(at,1,2,6).setNumberFormat('@');
+      sh.getRange(at,1,2,14).setValues(records);SpreadsheetApp.flush();
+    }
+    c.sh.getRange(i+2,12,1,2).setValues([['OWNER_APPROVED_DRAFT','Verified against original by owner; '+Utilities.formatDate(new Date(),'Asia/Tokyo','yyyy-MM-dd HH:mm:ss')+' JST. Draft billing only.']]);
+    SpreadsheetApp.flush();return {ok:true,month:pair.month,cycle:pair.cycle,gross:pair.meters.reduce((n,m)=>n+m.gross,0)};
+  }finally{lock.releaseLock();}
+}
