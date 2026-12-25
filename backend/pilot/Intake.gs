@@ -70,6 +70,50 @@ function intakeClassify_(subject){
   const dates=[...t.matchAll(/\b(20\d{2})[-/ .](0?[1-9]|1[0-2])\b/g)].map(x=>x[1]+'-'+x[2].padStart(2,'0'));
   return {property:properties.length===1?properties[0][0]:'Unclassified',type:types.length===1?types[0][0]:'UNCLASSIFIED',hint:new Set(dates).size===1?dates[0]:''};
 }
+
+/** Osaka Gas layout-aware candidates; the owner must still compare the original. */
+function intakeOsakaCandidates_(normalized){
+  const blocks=normalized.split(/(?=請求金額)/).slice(1);
+  if(blocks.length!==2||!normalized.includes('大阪ガス'))return null;
+  const one=a=>{const u=[...new Set(a)];return u.length===1?u[0]:null;};
+  const value=s=>Number(s.replace(/,/g,''));
+  const read=s=>{
+    const flat=s.replace(/\s/g,'');
+    const general=/ベースプラン/.test(flat),low=/動力用プラン/.test(flat);
+    const type=general!==low?(general?'POWER_GENERAL':'POWER_LOW'):null;
+    const month=one([...flat.matchAll(/(20\d{2})年(0?[1-9]|1[0-2])月分/g)].map(m=>m[1]+'-'+m[2].padStart(2,'0')));
+    const periods=[...flat.matchAll(/(20\d{2})年(\d{1,2})月(\d{1,2})日[~〜～-](20\d{2})年(\d{1,2})月(\d{1,2})日\((\d{1,3})日間\)/g)].map(m=>({start:m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0'),end:m[4]+'-'+m[5].padStart(2,'0')+'-'+m[6].padStart(2,'0'),days:Number(m[7])}));
+    const period=periods.length===1?periods[0]:null;
+    const valid=!!(period&&stage08Date_(period.start)&&stage08Date_(period.end)&&period.end.slice(0,7)===month&&(Date.parse(period.end)-Date.parse(period.start))/86400000+1===period.days&&period.days>0&&period.days<=62);
+    const counts=new Map();
+    for(const line of s.split(/\r?\n/)){
+      const m=line.trim().match(/^([0-9][0-9,]*)\s*円$/);if(!m)continue;
+      const n=value(m[1]);if(Number.isSafeInteger(n)&&n>=0)counts.set(n,(counts.get(n)||0)+1);
+    }
+    // The total is repeated in the notice's gross/total boxes. Require a
+    // unique matching printed 10% included-tax token, not a computed tax.
+    const labeledGross=one([...flat.matchAll(/請求金額([0-9][0-9,]*)円/g)].map(m=>value(m[1])));
+    const labeledTax=one([...flat.matchAll(/内消費税([0-9][0-9,]*)円/g)].map(m=>value(m[1])));
+    const candidates=[...counts].filter(([n,count])=>count>=2&&n>0&&[...counts.keys()].some(v=>v!==n&&v===Math.floor(n/11)));
+    const gross=labeledGross??(candidates.length===1?candidates[0][0]:null);
+    const printedTax=labeledTax??(gross!==null&&counts.has(Math.floor(gross/11))?Math.floor(gross/11):null);
+    // Read only the first usage token following the current-usage heading.
+    // kWM is a common OCR misreading of kWh; it is still an editable candidate.
+    const use=flat.match(/電気ご使用量\([^)]*\)(?:今回メーター指示数\d?前回メーター指示数\d?)?([0-9][0-9,]*)kW(?:h|M)/i);
+    return {type,supplierMonth:month,period,valid,gross,printedTax,usageKwh:use?value(use[1]):null};
+  };
+  const notices=blocks.map(read);
+  if(!notices.some(n=>n.type==='POWER_GENERAL')||!notices.some(n=>n.type==='POWER_LOW'))return null;
+  const [a,b]=notices;
+  const sameMonth=a.supplierMonth&&a.supplierMonth===b.supplierMonth;
+  const consistent=sameMonth&&a.period&&b.period&&a.period.start===b.period.start&&a.period.days===b.period.days;
+  const valid=notices.filter(n=>n.valid);
+  // If a notice's OCR year is wrong, suggest the other valid notice's period
+  // only when both starts and printed day counts agree. Never auto-approve.
+  const shared=consistent&&valid.length&&valid.every(n=>n.period.end===valid[0].period.end)?valid[0].period:null;
+  return {notices:notices.map(n=>({type:n.type,supplierMonth:n.supplierMonth,start:shared?.start??(n.valid?n.period.start:null),end:shared?.end??(n.valid?n.period.end:null),gross:n.gross,printedTax:n.printedTax,usageKwh:n.usageKwh})),periodSuggested:!!shared&&valid.length!==2};
+}
+
 function intakeExtract_(text,type){
   if(type!=='UTILITIES')return {note:'Manual review: OCR text only; no automatic bank matching or posting.'};
   const normalized=String(text).normalize('NFKC').replace(/稅/g,'税');
@@ -106,7 +150,8 @@ function intakeExtract_(text,type){
     if(starts.length){const x=starts[starts.length-1];const start=x[1]+'-'+x[2].padStart(2,'0')+'-'+x[3].padStart(2,'0');
       if(!stage08Date_(start)||!stage08Date_(end)||Math.round((Date.parse(end)-Date.parse(start))/86400000)+1!==Number(m[4]))warnings.push('OCR service dates conflict with printed day count; check original.');}
   }
-  return {note:'Unverified OCR candidates only. Multi-column layout may scramble labels. Repeated whole-yen lines are evidence, not assigned charges. Compare each notice to original.',notices:blocks.map(read),grossTokens:nums(t,/請求金額([0-9][0-9,]*)円/g),taxTokens:nums(t,/内消費税([0-9][0-9,]*)円/g),repeatedWholeYen,warnings:[...new Set(warnings)]};
+  const layout=intakeOsakaCandidates_(normalized);
+  return {note:'Unverified OCR candidates only. Compare each notice to original. Layout-derived values are editable suggestions.',notices:layout?.notices??blocks.map(read),periodSuggested:layout?.periodSuggested===true,grossTokens:nums(t,/請求金額([0-9][0-9,]*)円/g),taxTokens:nums(t,/内消費税([0-9][0-9,]*)円/g),repeatedWholeYen,warnings:[...new Set(warnings)]};
 }
 function intakeCell_(v){return typeof v==='string'&&/^[=+\-@\t\r]/.test(v)?"'"+v:v;}
 function intakeHash_(blob){return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,blob.getBytes()).map(x=>('0'+((x+256)%256).toString(16)).slice(-2)).join('');}
@@ -171,7 +216,7 @@ function verifySasayaIntake(){
   if(!filters.some(f=>f.criteria?.from===c.sender&&f.criteria?.hasAttachment===true&&f.criteria?.query===INTAKE_QUERY_&&(f.action?.addLabelIds||[]).includes(labels.inbox)&&(f.action?.removeLabelIds||[]).includes('SPAM')&&!f.action?.forward))throw new Error('Sender-specific filter missing.');
   if(c.sh.getLastRow()<2)throw new Error('No test attachment registered. Run intake and check label/start date.');
   const rows=c.sh.getRange(2,1,c.sh.getLastRow()-1,INTAKE_HEADERS_.length).getDisplayValues();
-  if(!rows.some(r=>r[11]==='OCR_PENDING_REVIEW'&&r[9]))throw new Error('No successful OCR yet. Check the review sheet.');
+  if(!rows.some(r=>['OCR_PENDING_REVIEW','OWNER_APPROVED_DRAFT'].includes(r[11])&&r[9]))throw new Error('No successful OCR yet. Check the review sheet.');
   const test=intakeClassify_('Bamboo utilities 2027-01');if(test.property!=='BAMBOO'||test.type!=='UTILITIES'||test.hint!=='2027-01')throw new Error('Classification fixture failed.');
   console.log('Filter verified; '+rows.length+' intake attachment record(s). Review OCR against originals before enabling schedule.');
 }
@@ -242,6 +287,12 @@ function opsIntakeRows(){
   const rows=c.sh.getLastRow()>1?c.sh.getRange(2,1,c.sh.getLastRow()-1,INTAKE_HEADERS_.length).getDisplayValues():[];
   return rows.filter(r=>r[5]==='UTILITIES').map(r=>{
     let evidence={};try{evidence=JSON.parse(r[10]||'{}');}catch(_){}
+    // Re-extract existing pending records from the same private OCR document;
+    // do not re-upload or modify its saved original or approval state.
+    if(r[11]==='OCR_PENDING_REVIEW'&&r[4]==='BAMBOO'&&r[9])try{
+      const base=intakeFolder_(c.root,'08 Incoming Documents',actor),prop=intakeFolder_(base,'BAMBOO',actor),folder=intakeFolder_(prop,'OCR - Pending Review',actor);
+      const doc=intakeExistingFile_(folder,r[0]+' OCR',actor);if(doc)evidence=intakeExtract_(intakeReadText_(doc),r[5]);
+    }catch(_){/* Retain stored candidates if OCR reread fails. */}
     return {key:r[0],received:r[1],property:r[4],filename:r[7],original:opsOriginal_(r[8]),ocr:opsOriginal_(r[9]),status:r[11],note:r[12],evidence};
   });
 }
