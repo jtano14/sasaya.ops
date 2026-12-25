@@ -598,8 +598,38 @@ function opsLoad(){
     (items.length?tab([['部屋','Room'],['入居者','Residents'],['満了','Expiry'],['更新期限','Renewal deadline'],['残日数','Days left'],['状態','Status'],['詳細','Details']],items.map(x=>[e(x.room),e(opsDisplayNames(x)),e(x.expiry),e(x.renewal),e(x.days),'<span class="badge '+(x.renewal<=r.today?'warn':'ok')+'">'+(x.renewal<=r.today?t('期限到来・要確認','Deadline reached · verify'):t('更新準備','Prepare renewal'))+'</span>','<button class="secondary" data-ops-room="'+e(x.room)+'">'+t('詳細','Details')+'</button>'])):'<p>'+t('対象の確認済契約なし','No checked contracts in window')+'</p>')+
     '<p class="muted">'+t('契約条件未照合：','Unchecked occupied contracts: ')+e(d.renewals.unverified)+' · '+t('更新済みかは未確認。','Renewal completion not verified.')+'</p>');
  }
+ let intakeRows=null,intakeBusy=false,intakeError=false,intakeSaving=false;
+ function loadIntake(){
+  if(intakeBusy||opsDeveloper)return;intakeBusy=true;intakeError=false;render();
+  google.script.run.withSuccessHandler(rows=>{intakeRows=opsDeveloper?null:rows;intakeBusy=false;render()}).withFailureHandler(()=>{intakeBusy=false;intakeError=true;render()}).opsIntakeRows();
+ }
+ function intakePanel(){
+  const rows=(intakeRows||[]).filter(x=>pick(x.property));
+  const ctrl='<button id="ops-intake-refresh" class="secondary" '+(intakeBusy||intakeSaving?'disabled':'')+'>'+t('受信一覧を更新','Refresh intake')+'</button>';
+  if(intakeRows===null)return card(t('受信書類・OCR確認','Incoming bills · OCR review'),ctrl+'<p>'+t(intakeError?'読込エラー。再試行してください。':'読込中…',intakeError?'Could not load. Retry.':'Loading…')+'</p>');
+  const field=(label,name,value,type='number',min=0)=>'<label>'+label+'<input name="'+name+'" type="'+type+'" '+(type==='number'?'min="'+min+'" step="1"':'')+' value="'+esc(value??'')+'" required></label>';
+  return card(t('受信書類・OCR確認','Incoming bills · OCR review'),ctrl+
+   '<p class="muted">'+t('原本照合後のみ確認用台帳に反映。請求書の発行・送信は行いません。','Verify against the original before adding to draft billing. No invoices are issued or sent.')+'</p>'+
+   (!rows.length?'<p>'+t('対象書類なし','No incoming bills')+'</p>':rows.map(x=>{
+    const v=x.evidence||{},notices=Array.isArray(v.notices)?v.notices:[],general=notices.find(n=>n.type==='POWER_GENERAL')||{},low=notices.find(n=>n.type==='POWER_LOW')||{};
+    const amounts=(v.repeatedWholeYen||[]).map(z=>m(z.yen)).join(' / '),warn=(v.warnings||[]).length;
+    let form='';
+    if(x.property==='BAMBOO'&&x.status==='OCR_PENDING_REVIEW'){
+     const month=general.supplierMonth&&general.supplierMonth===low.supplierMonth?general.supplierMonth:'';
+     const start=general.start&&general.start===low.start?general.start:'',end=general.end&&general.end===low.end?general.end:'';
+     form='<details style="margin-top:10px"><summary>'+t('原本を確認し入力','Review original and enter verified fields')+'</summary><div class="form-grid" style="margin:12px 0">'+
+     field(t('供給月','Supplier month'),'month',month,'month')+field(t('使用開始','Period start'),'start',start,'date')+field(t('使用終了','Period end'),'end',end,'date')+'</div>'+
+     [general,low].map((n,i)=>'<strong>'+t(i?'動力用電力':'一般電力',i?'Low-voltage power':'General electricity')+'</strong><div class="form-grid" style="margin:8px 0 16px">'+field(t('使用量 kWh','Usage kWh'),'usage'+i,n.usageKwh)+field(t('税込金額 円','Gross yen'),'gross'+i,n.gross)+field(t('原本税額 円','Printed tax yen'),'tax'+i,n.printedTax)+field(t('原本ページ','Original page'),'page'+i,1,'number',1)+'</div>').join('')+
+     '<label><input type="checkbox" name="confirmed"> '+t('原本の物件・契約・期間・使用量・金額・税額を全て照合済','I checked property, both notices, dates, usage, amounts and tax against the original')+'</label><div class="actions" style="margin-top:12px"><button type="button" class="primary" data-intake-approve="'+e(x.key)+'" '+(intakeSaving?'disabled':'')+'>'+t('確認済・請求書案へ反映','Approve for draft billing')+'</button></div></details>';
+    }
+    return '<div class="card" data-intake-record="'+e(x.key)+'" style="margin:12px 0"><strong>'+e(x.property)+' · '+e(x.filename)+'</strong><p>'+e(x.received)+' · '+e(x.status)+' · '+open(x.original,t('原本PDF','Original PDF'))+' · '+open(x.ocr,t('OCR文書','OCR text'))+'</p>'+
+     (amounts?'<p>'+t('OCR金額候補（未割当）','OCR amount candidates (unassigned)')+': '+amounts+'</p>':'')+
+     (warn?'<p class="badge warn">'+t('OCR日付と日数の不一致。原本を確認。','OCR date/day-count conflict. Check original.')+'</p>':'')+
+     (x.property!=='BAMBOO'?'<p class="muted">'+t('確認用。物件別承認ルールは未接続。','Review only; property-specific approval not connected.')+'</p>':'')+form+'</div>';
+   }).join('')));
+ }
  function utility(d){const rows=d.utility.filter(x=>pick(x.property)&&(!utilMonth||x.month===utilMonth)),months=[...new Set(d.utility.map(x=>x.month))].sort().reverse();
- return card(t('光熱費台帳','Supplier bill register'),'<label>'+t('供給月','Supplier month')+'</label><select id="ops-util-month"><option value="">'+t('全期間','All months')+'</option>'+months.map(x=>'<option '+(x===utilMonth?'selected':'')+'>'+e(x)+'</option>').join('')+'</select><p>'+t('電力2種を別管理。原本税額を保持し、内税試算は参考のみ。重複除外は請求に使用しません。','Separate power types. Printed tax is preserved; calculated tax is reference only. Excluded duplicates are not used for billing.')+'</p>'+
+ return intakePanel()+card(t('光熱費台帳','Supplier bill register'),'<label>'+t('供給月','Supplier month')+'</label><select id="ops-util-month"><option value="">'+t('全期間','All months')+'</option>'+months.map(x=>'<option '+(x===utilMonth?'selected':'')+'>'+e(x)+'</option>').join('')+'</select><p>'+t('電力2種を別管理。原本税額を保持し、内税試算は参考のみ。重複除外は請求に使用しません。','Separate power types. Printed tax is preserved; calculated tax is reference only. Excluded duplicates are not used for billing.')+'</p>'+
  tab([['物件','Property'],['供給月','Supplier month'],['旧請求月','Legacy cycle'],['種類','Type'],['開始','Start'],['終了','End'],['使用量','Usage'],['税込','Gross'],['原本税額','Printed tax'],['内税10%（試算）','Included 10% (preview)'],['状態','Status'],['原本','Original']],rows.map(x=>[e(x.property),e(x.month),e(x.cycle),e(x.type),e(x.start),e(x.end),e(x.usage+' '+x.unit),m(x.gross),m(x.tax),m(x.taxPreview),e(x.status),open(x.link)])))+
  (selected('CHO')?card(t('CHOKO 水道確認','CHOKO water check'),tab([['供給月','Supplier month'],['水道書類','Water evidence']],months.map(x=>[e(x),d.utility.some(y=>y.property==='CHOKO'&&y.month===x&&/water/i.test(y.type)&&!/duplicate|excluded/i.test(y.status))?t('あり','Present (review)'):t('なし／未受領・対象外を確認','None recorded · confirm missing vs not due')]))):'');}
  const invoiceRows=d=>d.invoices.filter(x=>pick(x.property)&&x.cycle===state.month);
@@ -637,7 +667,7 @@ function opsLoad(){
  (selected('BAM')?card(t('入居時費用（管理者確認）','Move-in fees (owner confirmation)'),tab([['部屋','Room'],['入居者','Resident'],['登録料','Registration'],['初月家賃','Initial rent'],['初月共益費','Initial management'],['翌月前払','Next advance'],['支払状態','Status']],reg(d).rooms.filter(x=>x.count&&x.fee).map(x=>[e(x.room),e(opsDisplayNames(x)),m(x.fee.registration),m(x.fee.rent),m(x.fee.management),m(x.fee.advance),e(x.fee.status==='PAID_CONFIRMED_BY_OWNER'?t('支払済・銀行未照合','Paid per owner; bank unverified'):x.fee.status)]))):'')}
  function settlements(d){return selected('BAM')?opsDepartureCard(reg(d).history):card(t('退去履歴','Departure history'),'<p>'+t('対象物件の退去履歴なし','No departure history for selected property')+'</p>');}
  function documents(d){return card(t('書類アーカイブ','Document archive'),'<label>'+t('ファイル名検索','Search file name')+'</label><input id="ops-doc-search" value="'+esc(docQuery)+'" type="search" style="max-width:360px"><p>'+t('原本を開きDriveで印刷。自動分類・OCR・移動は未実装。','Open originals and print in Drive. Automatic filing, OCR and moves are not implemented.')+'</p>'+tab([['ファイル','File'],['確認状態','Review state'],['原本','Original']],d.documents.filter(x=>x.name.toLowerCase().includes(docQuery.toLowerCase().trim())).map(x=>[e(x.name),e(x.status),open(x.link)])));}
- function settings(d){return card(t('接続と安全設定','Connection & safety'),'<p>'+e(d?.registry?.enabled?t('機密レビュー接続済（読み取り専用）','Confidential review connected (read only)'):status())+'</p>'+refresh()+'<p>'+t('発行・メール：無効。所有者以外の拒否とDrive共有を確認。メール受領・OCRは今後の自動取込用で未稼働。','Issuance and email disabled. Verify non-owner denial and Drive sharing. Email intake/OCR is reserved for future automation and not active.')+'</p>')+card(t('開発テスト','Developer tests'),'<p>'+t('架空テスト専用。','Synthetic data only.')+'</p><button id="ops-dev" class="secondary">'+t('開発テストを開く','Open developer tests')+'</button>')}
+ function settings(d){return card(t('接続と安全設定','Connection & safety'),'<p>'+e(d?.registry?.enabled?t('機密レビュー接続済','Confidential review connected'):status())+'</p>'+refresh()+'<p>'+t('発行・メール：無効。所有者以外の拒否とDrive共有を確認。メール受領・OCRは試験中。','Issuance and email disabled. Verify non-owner denial and Drive sharing. Email intake/OCR is in pilot review; issuance remains disabled.')+'</p>')+card(t('開発テスト','Developer tests'),'<p>'+t('架空テスト専用。','Synthetic data only.')+'</p><button id="ops-dev" class="secondary">'+t('開発テストを開く','Open developer tests')+'</button>')}
  function reportMix(d){
   if(!mixMonth)mixMonth=state.month;const mixPick=p=>mixProperty==='all'||mixProperty===p;
   const rows=d.invoices.filter(x=>x.cycle===mixMonth&&mixPick(x.property)&&x.classification==='EXTERNAL'), groups={};
@@ -683,6 +713,17 @@ function opsLoad(){
  };
  if($('ops-mix-month'))$('ops-mix-month').onchange=ev=>{if(ev.target.value){mixMonth=ev.target.value;render()}};
  if($('ops-mix-property'))$('ops-mix-property').onchange=ev=>{mixProperty=ev.target.value;render()};
+ if($('ops-intake-refresh'))$('ops-intake-refresh').onclick=loadIntake;
+ if(state.page==='utilities'&&d?.registry?.enabled&&intakeRows===null&&!intakeBusy&&!intakeError){setTimeout(()=>{if(state.page==='utilities'&&!opsDeveloper)loadIntake()},0)}
+ for(const b of view.querySelectorAll('[data-intake-approve]'))b.onclick=()=>{
+  if(intakeSaving||opsDeveloper)return;
+  const box=b.closest('[data-intake-record]'),val=n=>box.querySelector('[name="'+n+'"]'),num=n=>{const v=val(n).value;return v===''?null:Number(v)};
+  const entry={confirmed:val('confirmed').checked,month:val('month').value,start:val('start').value,end:val('end').value,meters:[0,1].map(i=>({usage:num('usage'+i),gross:num('gross'+i),tax:num('tax'+i),page:num('page'+i)}))};
+  if(!entry.confirmed||!entry.month||!entry.start||!entry.end||entry.meters.some(n=>Object.values(n).some(v=>!Number.isSafeInteger(v)||v<0))){alert(t('原本照合・全項目の入力が必要です。','Check original and complete every field.'));return}
+  if(!confirm(t('確認用請求台帳へ反映しますか？発行は行いません。','Add verified supplier bills to draft billing? No invoices will be issued.')))return;
+  intakeSaving=true;b.disabled=true;
+  google.script.run.withFailureHandler(err=>{intakeSaving=false;b.disabled=false;alert(t('承認不可。','Approval failed. ')+String(err?.message||''))}).withSuccessHandler(r=>{intakeSaving=false;intakeRows=null;draft=null;draftKey='';opsLoad();alert(t('確認済。請求書案に反映しました。','Verified. Supplier evidence is now available for draft billing.'))}).opsApproveBambooIntake(b.dataset.intakeApprove,entry);
+ };
  if($('ops-util-month'))$('ops-util-month').onchange=ev=>{utilMonth=ev.target.value;render()};
  if($('ops-doc-search'))$('ops-doc-search').oninput=ev=>{docQuery=ev.target.value;const pos=ev.target.selectionStart;render();$('ops-doc-search').focus();$('ops-doc-search').setSelectionRange(pos,pos)};
  for(const b of view.querySelectorAll('[data-ops-pay]'))b.oninput=()=>{const n=Number(b.value);$('ops-pay-'+b.dataset.opsPay).textContent=b.value!==''&&Number.isSafeInteger(n)&&n>=0&&n<=100000000?yen(Number(b.dataset.gross)-n):'—'};
