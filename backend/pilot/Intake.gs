@@ -228,3 +228,10 @@ function retrySasayaIntake(){
     SpreadsheetApp.flush();console.log(JSON.stringify({attempted,recovered,errors}));if(errors)throw new Error('OCR retry still has errors. See preceding log.');
   }finally{lock.releaseLock();}
 }
+
+/** Prompt for the existing OCR document-read permission from the editor. */
+function authorizeSasayaOcr(){
+  assertOwner_();
+  ScriptApp.requireScopes(ScriptApp.AuthMode.FULL,['https://www.googleapis.com/auth/documents']);
+  console.log('Google Docs authorization confirmed.');
+}
