@@ -643,13 +643,29 @@ function opsLoad(){
      (x.property!=='BAMBOO'?'<p class="muted">'+t('確認用。物件別承認ルールは未接続。','Review only; property-specific approval not connected.')+'</p>':'')+form+'</div>';
 
  }
- function intakePanel(){
+ // Approved month comes from the verified supplier register, never from the email
+ // subject or uncertain OCR. Unmatched records stay visible for investigation.
+ function intakeApprovedPeriod(x,utility){
+  const matching=(utility||[]).filter(u=>x.original&&u.link===x.original&&u.property===x.property&&u.status==='OWNER_APPROVED_INTAKE');
+  const periods=[...new Set(matching.map(u=>u.cycle+'|'+u.month))];
+  if(periods.length!==1)return null;
+  const [cycle,month]=periods[0].split('|');
+  return /^20\d{2}-(0[1-9]|1[0-2])$/.test(cycle)&&/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)?{cycle,month}:null;
+ }
+ function intakePeriodLabel(period){
+  if(!period)return t('請求月未照合','Billing month unverified');
+  const [year,mo]=period.cycle.split('-').map(Number),supplier=Number(period.month.slice(5));
+  const jp=year>=2020||year===2019&&mo>=5?'令'+(year-2018)+'年'+mo+'月':year+'年'+mo+'月';
+  const en=ym=>new Intl.DateTimeFormat('en-US',{month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(ym+'-01T00:00:00Z'));
+  return 'INV: '+t(jp+' ('+supplier+'月分)',en(period.cycle)+' ('+en(period.month)+' supplier)');
+ }
+ function intakePanel(d){
   const rows=(intakeRows||[]).filter(x=>pick(x.property));
   const ctrl='<button id="ops-intake-refresh" class="secondary" '+(intakeBusy||intakeSaving?'disabled':'')+'>'+t('受信一覧を更新','Refresh intake')+'</button>';
   if(intakeRows===null)return card(t('受信書類・OCR確認','Incoming bills · OCR review'),ctrl+'<p>'+t(intakeError?'読込エラー。再試行してください。':'読込中…',intakeError?'Could not load. Retry.':'Loading…')+'</p>');
   const pending=rows.filter(x=>x.status!=='OWNER_APPROVED_DRAFT').sort((a,b)=>String(a.received).localeCompare(String(b.received)));
-  const history=rows.filter(x=>x.status==='OWNER_APPROVED_DRAFT').sort((a,b)=>String(b.received).localeCompare(String(a.received)));
-  const queueButton=(x,i,approved)=>'<button type="button" class="secondary" style="text-align:left;display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:100%;overflow-wrap:anywhere" data-intake-open="'+esc(x.key)+'" '+(intakeSaving?'disabled':'')+'><strong>'+t(approved?'承認済':'受信',approved?'Approved':'Incoming')+' '+(i+1)+' · '+e(x.property)+'</strong><span class="muted">'+e(x.filename)+'</span><span class="badge '+(approved?'ok':'warn')+'">'+(approved?t('承認済','Approved'):x.status==='OCR_ERROR_REVIEW'?t('OCR要確認','OCR error'):x.property==='BAMBOO'?t('承認待ち','Awaiting approval'):t('確認待ち','Awaiting review'))+'</span></button>';
+  const history=rows.filter(x=>x.status==='OWNER_APPROVED_DRAFT').map(x=>({...x,period:intakeApprovedPeriod(x,d.utility)})).filter(x=>!x.period||x.period.cycle===state.month).sort((a,b)=>String(b.received).localeCompare(String(a.received)));
+  const queueButton=(x,i,approved)=>'<button type="button" class="secondary" style="text-align:left;display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:100%;overflow-wrap:anywhere" data-intake-open="'+esc(x.key)+'" '+(intakeSaving?'disabled':'')+'><strong>'+t(approved?'承認済':'受信',approved?'Approved':'Incoming')+' '+(i+1)+' · '+e(x.property)+'</strong><span class="muted">'+e(x.filename)+'</span>'+(approved?'<span>'+e(intakePeriodLabel(x.period))+'</span>':'')+'<span class="badge '+(approved?'ok':'warn')+'">'+(approved?t('承認済','Approved'):x.status==='OCR_ERROR_REVIEW'?t('OCR要確認','OCR error'):x.property==='BAMBOO'?t('承認待ち','Awaiting approval'):t('確認待ち','Awaiting review'))+'</span></button>';
   const buttons=(list,approved)=>'<div class="actions" style="margin:12px 0;display:flex;flex-wrap:wrap;gap:8px">'+list.map((x,i)=>queueButton(x,i,approved)).join('')+'</div>';
   return card(t('受信書類・OCR確認','Incoming bills · OCR review'),ctrl+
    '<p><strong>'+pending.length+' '+t('件の確認待ち','awaiting review')+'</strong></p>'+
@@ -677,7 +693,7 @@ function opsLoad(){
   google.script.run.withFailureHandler(err=>{intakeSaving=false;b.disabled=false;alert(t('承認不可。','Approval failed. ')+String(err?.message||''))}).withSuccessHandler(r=>{intakeSaving=false;if($('detail').open&&$('dialog-content').contains(b))$('detail').close();intakeRows=null;draft=null;draftKey='';opsLoad();alert(t('確認済。請求書案に反映しました。','Verified. Open Monthly billing for the updated draft.'))}).opsApproveBambooIntake(b.dataset.intakeApprove,entry);
  }
  function utility(d){const rows=d.utility.filter(x=>pick(x.property)&&(!utilMonth||x.month===utilMonth)),months=[...new Set(d.utility.map(x=>x.month))].sort().reverse();
- return intakePanel()+card(t('光熱費台帳','Supplier bill register'),'<label>'+t('供給月','Supplier month')+'</label><select id="ops-util-month"><option value="">'+t('全期間','All months')+'</option>'+months.map(x=>'<option '+(x===utilMonth?'selected':'')+'>'+e(x)+'</option>').join('')+'</select><p>'+t('電力2種を別管理。原本税額を保持し、内税試算は参考のみ。重複除外は請求に使用しません。','Separate power types. Printed tax is preserved; calculated tax is reference only. Excluded duplicates are not used for billing.')+'</p>'+
+ return intakePanel(d)+card(t('光熱費台帳','Supplier bill register'),'<label>'+t('供給月','Supplier month')+'</label><select id="ops-util-month"><option value="">'+t('全期間','All months')+'</option>'+months.map(x=>'<option '+(x===utilMonth?'selected':'')+'>'+e(x)+'</option>').join('')+'</select><p>'+t('電力2種を別管理。原本税額を保持し、内税試算は参考のみ。重複除外は請求に使用しません。','Separate power types. Printed tax is preserved; calculated tax is reference only. Excluded duplicates are not used for billing.')+'</p>'+
  tab([['物件','Property'],['供給月','Supplier month'],['旧請求月','Legacy cycle'],['種類','Type'],['開始','Start'],['終了','End'],['使用量','Usage'],['税込','Gross'],['原本税額','Printed tax'],['内税10%（試算）','Included 10% (preview)'],['状態','Status'],['原本','Original']],rows.map(x=>[e(x.property),e(x.month),e(x.cycle),e(x.type),e(x.start),e(x.end),e(x.usage+' '+x.unit),m(x.gross),m(x.tax),m(x.taxPreview),e(x.status),open(x.link)])))+
  (selected('CHO')?card(t('CHOKO 水道確認','CHOKO water check'),tab([['供給月','Supplier month'],['水道書類','Water evidence']],months.map(x=>[e(x),d.utility.some(y=>y.property==='CHOKO'&&y.month===x&&/water/i.test(y.type)&&!/duplicate|excluded/i.test(y.status))?t('あり','Present (review)'):t('なし／未受領・対象外を確認','None recorded · confirm missing vs not due')]))):'');}
  const invoiceRows=d=>d.invoices.filter(x=>pick(x.property)&&x.cycle===state.month);
