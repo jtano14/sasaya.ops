@@ -45,7 +45,7 @@ function intakeContext_(actor,create){
   return {p,sender,root,sh,actor};
 }
 function intakeLabels_(create){
-  const labels=Gmail.Users.Labels.list('me').labels||[];
+  const labels=(Gmail.Users.Labels.list('me')||{}).labels||[];
   const get=name=>{const old=labels.find(x=>x.name===name);if(old)return old.id;if(!create)throw new Error('Run setupSasayaIntake.');return Gmail.Users.Labels.create({name,labelListVisibility:'labelShow',messageListVisibility:'show'},'me').id;};
   return {inbox:get(INTAKE_LABEL_),done:get(INTAKE_DONE_)};
 }
@@ -53,7 +53,7 @@ function setupSasayaIntake(){
   const actor=assertOwner_(), lock=LockService.getScriptLock();lock.waitLock(30000);
   try{
     const c=intakeContext_(actor,true), labels=intakeLabels_(true);
-    const filters=Gmail.Users.Settings.Filters.list('me').filter||[];
+    const filters=(Gmail.Users.Settings.Filters.list('me')||{}).filter||[];
     const criteria={from:c.sender,hasAttachment:true,query:INTAKE_QUERY_};
     const matches=filters.filter(f=>f.criteria&&f.criteria.from===criteria.from&&f.criteria.hasAttachment===true&&f.criteria.query===criteria.query);
     const good=f=>(f.action?.addLabelIds||[]).includes(labels.inbox)&&(f.action?.removeLabelIds||[]).includes('SPAM')&&!f.action?.forward;
@@ -103,7 +103,7 @@ function intakeProcess_(event){
     const epoch=Math.floor(Date.parse(start.replace(/\//g,'-')+'T00:00:00+09:00')/1000);
     if(!Number.isFinite(epoch))throw new Error('Invalid intake start date.');
     const q='after:'+epoch+' from:'+c.sender+' has:attachment -in:spam -in:trash';
-    const found=Gmail.Users.Messages.list('me',{labelIds:[labels.inbox],q:q+' -label:"'+INTAKE_DONE_+'"',maxResults:10}).messages||[];
+    const found=(Gmail.Users.Messages.list('me',{labelIds:[labels.inbox],q:q+' -label:"'+INTAKE_DONE_+'"',maxResults:10})||{}).messages||[];
     const rows=c.sh.getLastRow()>1?c.sh.getRange(2,1,c.sh.getLastRow()-1,1).getDisplayValues():[],seen=new Set(rows.flat());
     let saved=0,duplicates=0,errors=0,processed=0;
     const started=Date.now();
@@ -149,7 +149,7 @@ function runSasayaIntake(){assertOwner_();return intakeProcess_(null);}
 function sasayaIntakeTrigger_(e){return intakeProcess_(e);}
 function verifySasayaIntake(){
   const actor=assertOwner_(),c=intakeContext_(actor,false),labels=intakeLabels_(false);
-  const filters=Gmail.Users.Settings.Filters.list('me').filter||[];
+  const filters=(Gmail.Users.Settings.Filters.list('me')||{}).filter||[];
   if(!filters.some(f=>f.criteria?.from===c.sender&&f.criteria?.hasAttachment===true&&f.criteria?.query===INTAKE_QUERY_&&(f.action?.addLabelIds||[]).includes(labels.inbox)&&(f.action?.removeLabelIds||[]).includes('SPAM')&&!f.action?.forward))throw new Error('Sender-specific filter missing.');
   if(c.sh.getLastRow()<2)throw new Error('No test attachment registered. Run intake and check label/start date.');
   const rows=c.sh.getRange(2,1,c.sh.getLastRow()-1,INTAKE_HEADERS_.length).getDisplayValues();
