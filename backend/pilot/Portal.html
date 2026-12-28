@@ -818,6 +818,7 @@ function opsLoad(){
  const preflight=()=>{
   const statuses=props.map(p=>'<span class="ops-billing-config-status '+(prep?.profiles?.[p]?'configured':'')+'">'+e(p)+' · '+(prep?.profiles?.[p]?t('設定済','Configured'):prep?t('未設定','Not configured'):t('確認中','Checking'))+'</span>').join('');
   let html='<section class="card ops-billing-management"><div class="ops-billing-management-heading"><h3>'+e(heading('発行準備','Invoice preparation'))+'</h3><div class="ops-billing-config-statuses">'+statuses+'</div></div><p class="muted">'+t('管理用設定 · 全請求月共通','Management settings · reused across billing months')+'</p><div class="actions ops-billing-management-actions"><button class="primary" id="ops-billing-import">'+t('請求書設定を一括取込','Import invoice profiles & seal')+'</button>'+props.map(profileButton).join('')+(prep?'<button class="secondary" id="ops-billing-retry">'+t('入金・備考を再読込','Refresh receipts / remarks')+'</button>':'')+'</div>';
+  if(future.length)html+='<div class="actions" style="margin-top:8px"><button id="ops-draft" class="secondary" '+(draftBusy?'disabled':'')+'>'+t('請求額を再計算','Recalculate invoices')+'</button>'+(draftBusy?'<span class="muted">'+t('計算中…','Calculating…')+'</span>':draftError?'<span class="badge warn">'+t('計算不可・再計算してください','Calculation unavailable · retry')+'</span>':'')+'<span class="muted">'+t('未発行・確認用','Draft review only')+'</span></div>';
   if(opsBillingPrepFailed)html+='<p class="badge warn">'+t('準備データを取得できません','Could not load preparation data')+' <button class="secondary" id="ops-billing-retry">'+t('再読込','Retry')+'</button></p>';
   else if(!prep)html+='<p class="muted">'+t('準備データ確認中…','Checking preparation data…')+'</p>';
   return html+'</section>';
@@ -839,7 +840,7 @@ function opsLoad(){
  return card(p+' · '+heading('光熱費内税確認','Utility tax review'),'<p class="muted">'+t('自動計算：供給会社税込額から10%内税を逆算。原本税額は保持。入居者別税額は配賦後に確定。','Automatic supplier reference: included 10% = gross / 11, rounded down; original tax retained. Tenant tax calculated after allocation.')+'</p>'+tab([['種類','Type'],['供給月','Supplier month'],['税込','Gross'],['原本税額','Printed tax'],['計算税額','Calculated tax']],rr.map(u=>[e(u.type),e(u.month),m(u.gross),m(u.tax),m(u.taxPreview)]))+(rr.length?'':'<p>'+t('対象書類未受領／要照合','Applicable documents pending / review required')+'</p>'));
  }).join('');
  const carry=d.invoices.filter(x=>x.testAdjustment&&pick(x.property)&&x.cycle===shiftCycle(cycle,-1));
- return preflight()+props.filter(p=>records.some(x=>x.property===p)).map(actual).join('')+(future.length?card(heading('次回請求レビュー','Draft billing review'),'<p>'+blocked()+' '+t('未発行・レビュー用。','Not issued; review only.')+'</p><button id="ops-draft" class="primary" '+(draftBusy?'disabled':'')+'>'+t('下書き候補を計算','Calculate draft candidates')+'</button>'+(draftBusy?'<p>'+t('計算中…','Calculating…')+'</p>':draftError?'<p>'+t('計算不可','Calculation unavailable')+'</p>':''))+drafts()+remittance():'')+tax+(carry.length?card(heading('前月入金差額（テスト）','Prior-cycle payment adjustment (test)'),'<p>'+t('同一請求先と入居契約の照合後に適用。自動転記なし。','Match the same billing party and occupancy before applying. Not automatically posted.')+'</p>'+tab([['物件','Property'],['請求先','Account'],['差額','Adjustment']],carry.map(x=>[e(x.property),invoiceAccount(x),m(x.testAdjustment)]))):'')+historical(d);
+ return preflight()+props.filter(p=>records.some(x=>x.property===p)).map(actual).join('')+(future.length?drafts()+remittance():'')+tax+(carry.length?card(heading('前月入金差額（テスト）','Prior-cycle payment adjustment (test)'),'<p>'+t('同一請求先と入居契約の照合後に適用。自動転記なし。','Match the same billing party and occupancy before applying. Not automatically posted.')+'</p>'+tab([['物件','Property'],['請求先','Account'],['差額','Adjustment']],carry.map(x=>[e(x.property),invoiceAccount(x),m(x.testAdjustment)]))):'')+historical(d);
  }
  function shiftCycle(month,n){const [y,m]=month.split('-').map(Number);return new Date(Date.UTC(y,m-1+n,1)).toISOString().slice(0,7)}
 
@@ -1046,12 +1047,24 @@ function opsLoad(){
   if(opsBillingPrep?.month!==state.month){alert(t('入金・備考データを読込後に確認してください','Wait for receipt and remark data before previewing.'));return;}
   const unresolved=chosen.filter(x=>x.annotation?.requiresReview||x.annotation?.stale);
   const heading='<p class="muted">'+t('確認用帳票のみ。発行不可。社内配賦は一括印刷から除外。','Draft review only; not for issuance. Internal allocations excluded from batch printing.')+'</p>'+(unresolved.length?'<p class="badge warn">'+t('前回差額の確認が必要（確認済入金から仮反映）：','Prior balance review needed (preset if verified): ')+unresolved.map(x=>esc(x.unit||x.name)).join(', ')+' · '+t('月次請求の備考・差額から確認してください。','Use Remarks / adjustment in Monthly billing.')+'</p>':'');
+  // Recheck Bamboo's processing date and receipts at printing, without silently printing a changed draft.
+  const printChecked=(checked,button)=>{
+   if(p!=='BAMBOO'){$('print-area').innerHTML=checked.map(opsDraftInvoiceMarkup).join('');window.print();return;}
+   button.disabled=true;const dlg=$('detail'),before=checked.map(opsDraftInvoiceMarkup).join('');
+   google.script.run.withFailureHandler(err=>{button.disabled=false;alert(String(err?.message||'Could not refresh payments'))}).withSuccessHandler(latest=>{
+    button.disabled=false;if(!button.isConnected||!dlg.open||state.page!=='billing'||state.month!==month||draftKey!==month||opsDeveloper||!pick(p))return;
+    opsBillingPrep=latest;const updated=opsDraftInvoiceModels(d,draft,p);
+    const selected=checked.map(x=>updated.find(y=>y.account===x.account)).filter(Boolean),after=selected.map(opsDraftInvoiceMarkup).join('');
+    if(selected.length!==checked.length||after!==before){dlg.close();alert(t('入金確認日または請求内容が更新されました。再度プレビューしてから印刷してください。','The payment confirmation date or invoice details changed. Reopen the preview and review before printing.'));return;}
+    $('print-area').innerHTML=after;window.print();
+   }).opsBillingPreparation(month);
+  };
   if(i==='batch'){
    // Choose individual draft pages before printing, without financial side effects.
    $('dialog-content').innerHTML=heading+'<div class="actions"><button id="ops-print-selected" class="primary">'+t('選択分を印刷 / PDF保存','Print selected / Save PDF')+'</button></div><div class="invoice-preview">'+chosen.map((x,j)=>'<div><label><input type="checkbox" class="ops-invoice-check" data-print-index="'+j+'" checked> '+esc(x.unit?x.unit+' · '+x.name:x.name)+'</label>'+opsDraftInvoiceMarkup(x)+'</div>').join('')+'</div>';
-   $('print-area').innerHTML='';$('ops-print-selected').onclick=()=>{const checked=[...$('dialog-content').querySelectorAll('.ops-invoice-check:checked')].map(e=>chosen[Number(e.dataset.printIndex)]).filter(Boolean);if(!checked.length){alert(t('印刷対象を選択してください。','Select at least one invoice.'));return}$('print-area').innerHTML=checked.map(opsDraftInvoiceMarkup).join('');window.print()};
+   $('print-area').innerHTML='';$('ops-print-selected').onclick=()=>{const checked=[...$('dialog-content').querySelectorAll('.ops-invoice-check:checked')].map(e=>chosen[Number(e.dataset.printIndex)]).filter(Boolean);if(!checked.length){alert(t('印刷対象を選択してください。','Select at least one invoice.'));return}printChecked(checked,$('ops-print-selected'))};
    if(!$('detail').open)$('detail').showModal();
-  }else {showDocuments(chosen.map(opsDraftInvoiceMarkup).join(''));$('dialog-content').insertAdjacentHTML('afterbegin',heading);}
+  }else {$('print-area').innerHTML='';$('dialog-content').innerHTML=heading+'<div class="actions"><button type="button" id="ops-print-single" class="primary">'+t('印刷 / PDF保存','Print / Save PDF')+'</button></div><div class="invoice-preview">'+chosen.map(opsDraftInvoiceMarkup).join('')+'</div>';$('ops-print-single').onclick=()=>printChecked(chosen,$('ops-print-single'));if(!$('detail').open)$('detail').showModal();}
   $('detail').classList.add('ops-invoice-dialog');$('detail').addEventListener('close',()=>$('detail').classList.remove('ops-invoice-dialog'),{once:true});
   $('detail').addEventListener('close',()=>{$('print-area').innerHTML='';$('dialog-content').innerHTML='';render();},{once:true});
   }).opsBillingPreparation(month);
