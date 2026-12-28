@@ -1,10 +1,10 @@
 /** January billing preparation. Owner-only, private script properties. No issuance or email. */
 const OPS_BILLING_PROFILE_FIELDS_=['company','registration','address','telephone','fax','bank','payee','dueRule'];
-function opsBillingProfile_(property){
+function opsBillingProfile_(property,source,shared){
  if(!['BAMBOO','CHOKO','HIKARI'].includes(property))throw new Error('Invalid property.');
- const props=PropertiesService.getScriptProperties(),raw=props.getProperty('OPS_BILLING_PROFILE_'+property);
+ const props=source||PropertiesService.getScriptProperties(),raw=props.getProperty('OPS_BILLING_PROFILE_'+property);
  if(!raw)return null;
- const profile=JSON.parse(raw),seal=opsBillingSharedSeal_(props)||props.getProperty('OPS_BILLING_SEAL_'+property)||'';
+ const profile=JSON.parse(raw),seal=(shared===undefined?opsBillingSharedSeal_(props):shared)||props.getProperty('OPS_BILLING_SEAL_'+property)||'';
  return {...profile,seal};
 }
 function opsBillingCleanProfile_(entry){
@@ -34,7 +34,7 @@ function opsImportBillingProfiles(bundle){
  if(bundle.hikariCharge){
   const h=bundle.hikariCharge,month=String(h.month||'');opsBillingPlan_(month);
   if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(h.serviceMonth)||!Number.isSafeInteger(h.gross)||h.gross<0||h.gross>100000000||!['NON_TAXABLE','TAXABLE_10'].includes(h.taxType))throw new Error('Invalid Hikari charge.');
-  const d=opsReviewData();if(!d.registry.enabled||d.registry.hikari.length!==1||d.invoices.some(x=>x.property==='HIKARI'&&x.cycle===month))throw new Error('Hikari current draft unavailable; no profiles imported.');
+  const d=opsReviewDataCore_(true);if(!d.registry.enabled||d.registry.hikari.length!==1||d.invoices.some(x=>x.property==='HIKARI'&&x.cycle===month))throw new Error('Hikari current draft unavailable; no profiles imported.');
   updates['OPS_BILLING_HIKARI_'+month]=JSON.stringify({account:d.registry.hikari[0].key,serviceMonth:h.serviceMonth,gross:h.gross,taxType:h.taxType,tax:h.taxType==='TAXABLE_10'?Math.floor(h.gross/11):0,confirmedAt:now});
  }
  const parts=seal.match(/.{1,7500}/g);updates.OPS_BILLING_SHARED_SEAL_COUNT=String(parts.length);
@@ -62,20 +62,20 @@ function opsBillingPlan_(month){
  for(const p of Object.keys(plan))plan[p].dueMonth=month;
  return plan;
 }
-function opsBillingDraftAdapt_(month,v){
- const d=opsReviewData(),plan=opsBillingPlan_(month);v.plan=plan;
+function opsBillingDraftAdapt_(month,v,snapshot,source){
+ const d=snapshot||opsReviewDataCore_(true),plan=opsBillingPlan_(month);v.plan=plan;v.chokoAccounts=d.registry.choko;
  v.chokoEvidence=d.utility.filter(x=>x.property==='CHOKO'&&x.month===plan.CHOKO.utility&&!/duplicate|excluded/i.test(x.status));
- const raw=PropertiesService.getScriptProperties().getProperty('OPS_BILLING_HIKARI_'+month);
+ const raw=(source||PropertiesService.getScriptProperties()).getProperty('OPS_BILLING_HIKARI_'+month);
  const charge=raw?JSON.parse(raw):null;
  v.hikariCharge=charge&&v.hikari.length===1&&charge.account===v.hikari[0].key?charge:null;
  return v;
 }
-function opsBillingDraftPreview(month){assertOwner_();return opsBillingDraftAdapt_(month,opsDraftPreview(month));}
+function opsBillingDraftPreview(month){assertOwner_();const d=opsBillingReviewSnapshot_(month);return opsBillingDraftAdapt_(month,opsDraftPreviewCore_(month,d),d);}
 function opsBillingApproveUtilityLiability(room,month){assertOwner_();return opsBillingDraftAdapt_(month,opsApproveUtilityLiability(room,month));}
 function opsSaveHikariBillingCharge(month,entry){
  assertOwner_();opsBillingPlan_(month);
  if(!entry||entry.confirmed!==true||!/^\d{4}-(0[1-9]|1[0-2])$/.test(entry.serviceMonth)||!Number.isSafeInteger(entry.gross)||entry.gross<0||entry.gross>100000000||!['NON_TAXABLE','TAXABLE_10'].includes(entry.taxType))throw new Error('Confirm period, gross amount and tax classification.');
- const d=opsReviewData();if(!d.registry.enabled||d.registry.hikari.length!==1||d.invoices.some(x=>x.property==='HIKARI'&&x.cycle===month))throw new Error('Hikari current draft unavailable.');
+ const d=opsReviewDataCore_(true);if(!d.registry.enabled||d.registry.hikari.length!==1||d.invoices.some(x=>x.property==='HIKARI'&&x.cycle===month))throw new Error('Hikari current draft unavailable.');
  const charge={account:d.registry.hikari[0].key,serviceMonth:entry.serviceMonth,gross:entry.gross,taxType:entry.taxType,tax:entry.taxType==='TAXABLE_10'?Math.floor(entry.gross/11):0,confirmedAt:new Date().toISOString()};
  const lock=LockService.getScriptLock();lock.waitLock(10000);
  try{PropertiesService.getScriptProperties().setProperty('OPS_BILLING_HIKARI_'+month,JSON.stringify(charge));}finally{lock.releaseLock();}
@@ -123,13 +123,15 @@ function opsGroupPayState_(props,x,cutoff){
  return {confirmed:!!(at?.action==='CONFIRM'&&last?.action==='CONFIRM'),confirmedAt:at?.action==='CONFIRM'&&last?.action==='CONFIRM'?at.at:null,events};
 }
 function opsGroupPaymentRows(month){
- assertOwner_();opsBillingPlan_(month);const d=opsReviewData();
+ assertOwner_();opsBillingPlan_(month);return opsGroupPaymentRowsCore_(month,opsReviewDataCore_(true,[month]),opsBillingReadProperties_());
+}
+function opsGroupPaymentRowsCore_(month,d,props){
  if(!d.registry.enabled)throw new Error('Confidential review disabled.');
- const props=PropertiesService.getScriptProperties(),rows=opsGroupPayInvoices_(d,month);
+ const rows=opsGroupPayInvoices_(d,month),hikariRaw=props.getProperty('OPS_BILLING_PROFILE_HIKARI'),hikariRecipient=hikariRaw?JSON.parse(hikariRaw).recipient:null;
  return {month,rows:rows.map(x=>{
   const a=opsGroupPayAccount_(d,x),s=opsGroupPayState_(props,x);
   const available=!!a&&rows.filter(r=>r.property===x.property&&opsGroupPayAccount_(d,r)===a).length===1;
-  return {key:x.testKey,property:x.property,account:x.accountName||(x.property==='HIKARI'?opsBillingProfile_('HIKARI')?.recipient:null)||x.account,gross:x.gross,confirmed:s.confirmed,confirmedAt:s.confirmedAt,available,internal:opsGroupPayInternal_(d,x)};
+  return {key:x.testKey,property:x.property,account:x.accountName||(x.property==='HIKARI'?hikariRecipient:null)||x.account,gross:x.gross,confirmed:s.confirmed,confirmedAt:s.confirmedAt,available,internal:opsGroupPayInternal_(d,x)};
  })};
 }
 function opsSetGroupPayment(month,key,entry){
@@ -137,7 +139,7 @@ function opsSetGroupPayment(month,key,entry){
  if(!/^[a-f0-9]{64}$/.test(key)||!entry||typeof entry.confirm!=='boolean'||typeof entry.expectedConfirmed!=='boolean')throw new Error('Invalid receipt confirmation.');
  const lock=LockService.getScriptLock();lock.waitLock(10000);
  try{
-  const d=opsReviewData(),props=PropertiesService.getScriptProperties();
+  const d=opsReviewDataCore_(true,[month]),props=PropertiesService.getScriptProperties();
   if(!d.registry.enabled)throw new Error('Confidential review disabled.');
   const rows=opsGroupPayInvoices_(d,month),hits=rows.filter(x=>x.testKey===key);
   if(hits.length!==1)throw new Error('Issued group invoice not found.');
@@ -149,7 +151,7 @@ function opsSetGroupPayment(month,key,entry){
    s.events.push({action:entry.confirm?'CONFIRM':'UNDO',at:Utilities.formatDate(new Date(),'Asia/Tokyo','yyyy-MM-dd HH:mm:ss'),actor,source:'CEO confirmation'});
    props.setProperty('OPS_GROUP_PAY_'+key,JSON.stringify({invoiceKey:key,property:x.property,account,cycle:month,gross:x.gross,events:s.events}));
   }
-  return opsGroupPaymentRows(month);
+  return opsGroupPaymentRowsCore_(month,d,opsBillingReadProperties_());
  }finally{lock.releaseLock();}
 }
 // Confirm only the exact outstanding issued invoices reviewed by the operator.
@@ -158,7 +160,7 @@ function opsConfirmAllGroupPayments(month,expected){
  if(!Array.isArray(expected)||!expected.length||expected.length>100||expected.some(e=>!e||!/^[a-f0-9]{64}$/.test(e.key)||!Number.isSafeInteger(e.gross)||e.gross<=0)||new Set(expected.map(e=>e.key)).size!==expected.length)throw new Error('Invalid batch confirmation.');
  const lock=LockService.getScriptLock();lock.waitLock(10000);
  try{
-  const d=opsReviewData(),props=PropertiesService.getScriptProperties();
+  const d=opsReviewDataCore_(true,[month]),props=PropertiesService.getScriptProperties();
   if(!d.registry.enabled)throw new Error('Confidential review disabled.');
   const rows=opsGroupPayInvoices_(d,month),pending=rows.map(x=>({x,account:opsGroupPayAccount_(d,x),s:opsGroupPayState_(props,x)})).filter(r=>!r.s.confirmed);
   if(pending.length!==expected.length||pending.some(r=>!expected.some(e=>e.key===r.x.testKey&&e.gross===r.x.gross)))throw new Error('Outstanding invoices changed. Refresh and review again.');
@@ -170,16 +172,19 @@ function opsConfirmAllGroupPayments(month,expected){
    writes['OPS_GROUP_PAY_'+x.testKey]=JSON.stringify({invoiceKey:x.testKey,property:x.property,account,cycle:month,gross:x.gross,events:s.events});
   }
   props.setProperties(writes,false);
-  return opsGroupPaymentRows(month);
+  return opsGroupPaymentRowsCore_(month,d,opsBillingReadProperties_());
  }finally{lock.releaseLock();}
 }
 function opsPaymentNotice_(cutoff){
  const [y,m,d]=cutoff.split('-').map(Number);
  return '前回ご請求分につきまして、'+y+'年'+m+'月'+d+'日時点でご入金の確認ができておりません。既にお支払い済みの場合は、行き違いにつきご容赦ください。';
 }
-function opsBillingPreparation(month){
- assertOwner_();const plan=opsBillingPlan_(month),d=opsReviewData();if(!d.registry.enabled)throw new Error('Confidential review disabled.');
- const props=PropertiesService.getScriptProperties(),db=SpreadsheetApp.openById(props.getProperty('REVIEW_DB_ID'));
+function opsBillingReadProperties_(){const values=PropertiesService.getScriptProperties().getProperties();return {getProperty:k=>Object.prototype.hasOwnProperty.call(values,k)?values[k]:null};}
+function opsBillingReviewSnapshot_(month){opsBillingPlan_(month);return opsReviewDataCore_(true,[month,opsShiftMonth_(month+'-01',-1).slice(0,7)]);}
+function opsBillingPreparation(month){assertOwner_();return opsBillingPreparationCore_(month,opsBillingReviewSnapshot_(month),opsBillingReadProperties_());}
+function opsBillingPreparationCore_(month,d,props){
+ const plan=opsBillingPlan_(month);if(!d.registry.enabled)throw new Error('Confidential review disabled.');
+ const db=SpreadsheetApp.openById(props.getProperty('REVIEW_DB_ID'));
  // For unissued Bamboo drafts the cutoff is the actual processing day in Japan, not the printed issue date.
  const today=Utilities.formatDate(new Date(),'Asia/Tokyo','yyyy-MM-dd'),cutoff={BAMBOO:today};
  const saved=intakePaySaved_(db).filter(s=>/^\d{4}-\d{2}-\d{2}/.test(s.approved||'')&&s.approved.slice(0,10)<=cutoff.BAMBOO).flatMap(s=>(s.receipts||[]).filter(r=>r.date&&r.date<=cutoff.BAMBOO)),annotations=opsBillingAnnotations_(d,month,props);
@@ -209,25 +214,33 @@ function opsBillingPreparation(month){
   a.paymentNotice=p==='BAMBOO'&&payment?.notice?opsPaymentNotice_(cutoff.BAMBOO):'';
   delete a.approved;delete a.identity;delete a.identityChanged;
  }
- return {month,previous,cutoff,payments,annotations,profiles:Object.fromEntries(Object.keys(plan).map(p=>[p,opsBillingProfile_(p)]))};
+ const sharedSeal=opsBillingSharedSeal_(props),profiles=Object.fromEntries(Object.keys(plan).map(p=>{const v=opsBillingProfile_(p,props,sharedSeal);if(v&&sharedSeal)delete v.seal;return [p,v];}));
+ return {month,previous,cutoff,payments,annotations,profiles,sharedSeal,loadedAt:Utilities.formatDate(new Date(),'Asia/Tokyo','yyyy-MM-dd HH:mm:ss')};
+}
+// One fresh server snapshot for draft amounts, profiles, and payment evidence.
+function opsBillingWorkspace(month){
+ assertOwner_();opsBillingPlan_(month);const start=Date.now(),d=opsBillingReviewSnapshot_(month),props=opsBillingReadProperties_();
+ const draft=opsBillingDraftAdapt_(month,opsDraftPreviewCore_(month,d),d,props),prep=opsBillingPreparationCore_(month,d,props);
+ console.log('Billing workspace: '+(Date.now()-start)+' ms');
+ return {month,draft,prep,issuedProperties:[...new Set(d.invoices.filter(x=>x.cycle===month).map(x=>x.property))]};
 }
 function opsSaveBillingAnnotation(month,property,account,entry){
  assertOwner_();opsBillingPlan_(month);
  if(!['BAMBOO','CHOKO','HIKARI'].includes(property)||!entry||typeof entry.remark!=='string'||entry.remark.length>300||entry.remark.split(/\r?\n/).length>5||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(entry.remark))throw new Error('Remarks must be at most 300 characters and five lines.');
  const lock=LockService.getScriptLock();lock.waitLock(10000);
  try{
-  const d=opsReviewData(),props=PropertiesService.getScriptProperties();
+  const d=opsBillingReviewSnapshot_(month),props=PropertiesService.getScriptProperties();
   if(!d.registry.enabled||d.invoices.some(x=>x.property===property&&x.cycle===month))throw new Error('Issued or unavailable invoice cannot be edited.');
   const a=opsBillingAnnotations_(d,month,props)[property].find(r=>r.account===String(account));
   if(!a)throw new Error('Invoice account not found.');
   let approved=null,deferred=null;
   if(entry.apply===true||entry.defer===true){
    if(property!=='BAMBOO'||entry.apply===true&&entry.confirmed!==true||entry.apply===true&&entry.defer===true)throw new Error('Confirm previous invoice and same resident before carry-forward.');
-   const pay=opsBillingPreparation(month).payments.find(x=>x.room===String(account)&&x.eligible&&x.invoiceKey===entry.invoiceKey&&x.billed===entry.billed&&x.received===entry.received&&x.difference===entry.difference);
+   const pay=opsBillingPreparationCore_(month,d,opsBillingReadProperties_()).payments.find(x=>x.room===String(account)&&x.eligible&&x.invoiceKey===entry.invoiceKey&&x.billed===entry.billed&&x.received===entry.received&&x.difference===entry.difference);
    if(!pay)throw new Error('Receipt or liability changed. Refresh and review the difference again.');
    const decision={invoiceKey:pay.invoiceKey,billed:pay.billed,received:pay.received,difference:pay.difference,confirmedAt:new Date().toISOString()};if(entry.apply===true)approved=decision;else deferred=decision;
   }
   props.setProperty(opsBillingAnnotationKey_(month,property,account),JSON.stringify({identity:a.identity,remark:entry.remark.trim(),approved,deferred}));
-  return opsBillingPreparation(month);
+  return opsBillingPreparationCore_(month,d,opsBillingReadProperties_());
  }finally{lock.releaseLock();}
 }
