@@ -93,23 +93,83 @@ function opsBillingAnnotations_(d,month,props){
   return {...r,remark:valid?String(stored.remark||''):'',approved:valid?stored.approved||null:null,deferred:valid?stored.deferred||null:null,identityChanged:!!stored&&!valid};
  })]));
 }
+// Group-company receipts are CEO-confirmed, not bank-reconciled. Keep an owner-only event trail.
+function opsGroupPayAccount_(d,x){
+ if(x.property==='CHOKO'){
+  const n=['C1','SASAYA_INTERNAL','T2','T3','C4','C5'].indexOf(x.account)+1;
+  const rows=d.registry.choko.filter(r=>r.key===x.account||(n>0&&String(r.legacyNo)===String(n)));
+  return rows.length===1&&!rows[0].internal?rows[0].key:null;
+ }
+ if(x.property==='HIKARI'){
+  const rows=d.registry.hikari.filter(r=>r.key===x.account);
+  return rows.length===1?rows[0].key:null;
+ }
+ return null;
+}
+function opsGroupPayInvoices_(d,month){
+ return d.invoices.filter(x=>x.cycle===month&&['CHOKO','HIKARI'].includes(x.property)&&x.classification==='EXTERNAL'&&Number.isSafeInteger(x.gross)&&x.gross>0);
+}
+function opsGroupPayState_(props,x,cutoff){
+ const raw=props.getProperty('OPS_GROUP_PAY_'+x.testKey),events=raw?JSON.parse(raw).events:[];
+ if(!Array.isArray(events))throw new Error('Group receipt history is invalid.');
+ const last=events[events.length-1],at=cutoff?events.filter(e=>e.at.slice(0,10)<=cutoff).slice(-1)[0]:last;
+ // A later revocation also invalidates earlier evidence for an unissued draft.
+ return {confirmed:!!(at?.action==='CONFIRM'&&last?.action==='CONFIRM'),confirmedAt:at?.action==='CONFIRM'&&last?.action==='CONFIRM'?at.at:null,events};
+}
+function opsGroupPaymentRows(month){
+ assertOwner_();opsBillingPlan_(month);const d=opsReviewData();
+ if(!d.registry.enabled)throw new Error('Confidential review disabled.');
+ const props=PropertiesService.getScriptProperties(),rows=opsGroupPayInvoices_(d,month);
+ return {month,rows:rows.map(x=>{
+  const a=opsGroupPayAccount_(d,x),s=opsGroupPayState_(props,x);
+  const available=!!a&&rows.filter(r=>r.property===x.property&&opsGroupPayAccount_(d,r)===a).length===1;
+  return {key:x.testKey,property:x.property,account:x.accountName||(x.property==='HIKARI'?opsBillingProfile_('HIKARI')?.recipient:null)||x.account,gross:x.gross,confirmed:s.confirmed,confirmedAt:s.confirmedAt,available};
+ })};
+}
+function opsSetGroupPayment(month,key,entry){
+ const actor=assertOwner_();opsBillingPlan_(month);
+ if(!/^[a-f0-9]{64}$/.test(key)||!entry||typeof entry.confirm!=='boolean'||typeof entry.expectedConfirmed!=='boolean')throw new Error('Invalid receipt confirmation.');
+ const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try{
+  const d=opsReviewData(),props=PropertiesService.getScriptProperties();
+  if(!d.registry.enabled)throw new Error('Confidential review disabled.');
+  const rows=opsGroupPayInvoices_(d,month),hits=rows.filter(x=>x.testKey===key);
+  if(hits.length!==1)throw new Error('Issued group invoice not found.');
+  const x=hits[0],account=opsGroupPayAccount_(d,x),s=opsGroupPayState_(props,x);
+  if(!account||rows.filter(r=>r.property===x.property&&opsGroupPayAccount_(d,r)===account).length!==1)throw new Error('Invoice account requires review.');
+  if(s.confirmed!==entry.expectedConfirmed)throw new Error('Receipt status changed. Refresh and review.');
+  if(s.confirmed!==entry.confirm){
+   if(s.events.length>=30)throw new Error('Receipt history limit reached; contact administrator.');
+   s.events.push({action:entry.confirm?'CONFIRM':'UNDO',at:Utilities.formatDate(new Date(),'Asia/Tokyo','yyyy-MM-dd HH:mm:ss'),actor,source:'CEO confirmation'});
+   props.setProperty('OPS_GROUP_PAY_'+key,JSON.stringify({invoiceKey:key,property:x.property,account,cycle:month,gross:x.gross,events:s.events}));
+  }
+  return opsGroupPaymentRows(month);
+ }finally{lock.releaseLock();}
+}
+function opsPaymentNotice_(cutoff){
+ const [y,m,d]=cutoff.split('-').map(Number);
+ return '前回ご請求分につきまして、'+y+'年'+m+'月'+d+'日時点でご入金の確認ができておりません。既にお支払い済みの場合は、行き違いにつきご容赦ください。';
+}
 function opsBillingPreparation(month){
  assertOwner_();const plan=opsBillingPlan_(month),d=opsReviewData();if(!d.registry.enabled)throw new Error('Confidential review disabled.');
  const props=PropertiesService.getScriptProperties(),db=SpreadsheetApp.openById(props.getProperty('REVIEW_DB_ID'));
- const saved=intakePaySaved_(db).flatMap(s=>s.receipts||[]),annotations=opsBillingAnnotations_(d,month,props);
+ const today=Utilities.formatDate(new Date(),'Asia/Tokyo','yyyy-MM-dd'),cutoff=Object.fromEntries(Object.entries(plan).map(([p,v])=>[p,v.issue<today?v.issue:today]));
+ const saved=intakePaySaved_(db).filter(s=>/^\d{4}-\d{2}-\d{2}/.test(s.approved||'')&&s.approved.slice(0,10)<=cutoff.BAMBOO).flatMap(s=>(s.receipts||[]).filter(r=>r.date&&r.date<=cutoff.BAMBOO)),annotations=opsBillingAnnotations_(d,month,props);
  const previous=opsShiftMonth_(month+'-01',-1).slice(0,7),rentPeriod=month;
  const prior=d.invoices.filter(x=>x.property==='BAMBOO'&&x.cycle===previous&&x.classification==='EXTERNAL'&&Number.isSafeInteger(x.gross));
  const payments=prior.map(x=>{
   const matching=saved.filter(r=>r.invoiceKey===x.testKey),received=matching.reduce((s,r)=>s+r.amount,0),difference=x.gross-received;
   const room=d.registry.rooms.find(r=>r.room===x.account&&r.count>0),annotation=annotations.BAMBOO.find(r=>r.account===x.account),approval=annotation?.approved,deferral=annotation?.deferred;
   // A room number alone does not establish who owes an earlier invoice.
-  const eligible=!!(room&&room.moveIn&&x.date&&room.moveIn<=x.date&&matching.length&&Number.isSafeInteger(received)&&received>=0&&difference!==0&&prior.filter(r=>r.account===x.account).length===1);
+  const sameResident=!!(room&&room.moveIn&&x.date&&room.moveIn<=x.date&&x.date<=cutoff.BAMBOO&&prior.filter(r=>r.account===x.account).length===1);
+  const eligible=!!(sameResident&&matching.length&&Number.isSafeInteger(received)&&received>=0&&difference!==0);
   const decisionMatches=decision=>!!(eligible&&decision&&decision.invoiceKey===x.testKey&&decision.billed===x.gross&&decision.received===received&&decision.difference===difference);
   const applied=decisionMatches(approval),deferred=decisionMatches(deferral);
   // A verified discrepancy may populate the draft, but is not approved or issued.
   const proposed=eligible&&!applied&&!deferred&&!annotation?.identityChanged;
-  return {room:x.account,cycle:x.cycle,rentPeriod,invoiceKey:x.testKey,billed:x.gross,received,receiptCount:matching.length,difference,eligible,applied,deferred,proposed,stale:(!!approval&&!applied)||(!!deferral&&!deferred)||!!annotation?.identityChanged};
+  return {room:x.account,cycle:x.cycle,rentPeriod,invoiceKey:x.testKey,billed:x.gross,received,receiptCount:matching.length,difference,notice:!!(sameResident&&x.gross>0&&matching.length===0),eligible,applied,deferred,proposed,stale:(!!approval&&!applied)||(!!deferral&&!deferred)||!!annotation?.identityChanged};
  });
+ const groupPrior=opsGroupPayInvoices_(d,previous);
  for(const p of Object.keys(annotations))for(const a of annotations[p]){
   // An old decision is retained but never silently re-applied after a receipt or resident changes.
   const payment=p==='BAMBOO'?payments.find(x=>x.room===a.account):null;
@@ -119,9 +179,12 @@ function opsBillingPreparation(month){
   a.stale=!!a.identityChanged||!!payment?.stale||!!(a.approved||a.deferred)&&!payment;
   a.requiresReview=!!(a.stale||payment?.proposed||payment?.deferred||payment?.eligible&&!payment.applied);
   a.deferred=!!payment?.deferred;
+  const group=p==='BAMBOO'?[]:groupPrior.filter(x=>x.property===p&&opsGroupPayAccount_(d,x)===a.account);
+  const missing=p==='BAMBOO'?payment?.notice:group.length===1&&group[0].date&&group[0].date<=cutoff[p]&&!opsGroupPayState_(props,group[0],cutoff[p]).confirmed;
+  a.paymentNotice=missing?opsPaymentNotice_(cutoff[p]):'';
   delete a.approved;delete a.identity;delete a.identityChanged;
  }
- return {month,previous,payments,annotations,profiles:Object.fromEntries(Object.keys(plan).map(p=>[p,opsBillingProfile_(p)]))};
+ return {month,previous,cutoff,payments,annotations,profiles:Object.fromEntries(Object.keys(plan).map(p=>[p,opsBillingProfile_(p)]))};
 }
 function opsSaveBillingAnnotation(month,property,account,entry){
  assertOwner_();opsBillingPlan_(month);
