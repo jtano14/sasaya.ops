@@ -179,6 +179,12 @@ function opsPaymentNotice_(cutoff){
  const [y,m,d]=cutoff.split('-').map(Number);
  return '前回ご請求分につきまして、'+y+'年'+m+'月'+d+'日時点でご入金の確認ができておりません。既にお支払い済みの場合は、行き違いにつきご容赦ください。';
 }
+// Explain the verified prior balance; do not promise a separate cash refund.
+function opsPaymentAdjustmentNotice_(payment){
+ if(!payment?.eligible||!(payment.applied||payment.proposed)||!Number.isSafeInteger(payment.billed)||!Number.isSafeInteger(payment.received)||!Number.isSafeInteger(payment.difference)||!payment.difference||payment.billed-payment.received!==payment.difference)return '';
+ const yen=n=>n.toLocaleString('ja-JP')+'円';
+ return '前回ご請求額'+yen(payment.billed)+'に対し、'+yen(payment.received)+'のご入金を確認いたしました。'+(payment.difference>0?'不足額':'過入金額')+yen(Math.abs(payment.difference))+'を今回のご請求額に反映しております。';
+}
 function opsBillingReadProperties_(){const values=PropertiesService.getScriptProperties().getProperties();return {getProperty:k=>Object.prototype.hasOwnProperty.call(values,k)?values[k]:null};}
 function opsBillingReviewSnapshot_(month){opsBillingPlan_(month);return opsReviewDataCore_(true,[month,opsShiftMonth_(month+'-01',-1).slice(0,7)]);}
 function opsBillingPreparation(month){assertOwner_();return opsBillingPreparationCore_(month,opsBillingReviewSnapshot_(month),opsBillingReadProperties_());}
@@ -212,6 +218,7 @@ function opsBillingPreparationCore_(month,d,props){
   a.requiresReview=!!(a.stale||payment?.proposed||payment?.deferred||payment?.eligible&&!payment.applied);
   a.deferred=!!payment?.deferred;
   a.paymentNotice=p==='BAMBOO'&&payment?.notice?opsPaymentNotice_(cutoff.BAMBOO):'';
+  a.paymentAdjustmentNotice=p==='BAMBOO'?opsPaymentAdjustmentNotice_(payment):'';
   delete a.approved;delete a.identity;delete a.identityChanged;
  }
  const sharedSeal=opsBillingSharedSeal_(props),profiles=Object.fromEntries(Object.keys(plan).map(p=>{const v=opsBillingProfile_(p,props,sharedSeal);if(v&&sharedSeal)delete v.seal;return [p,v];}));
