@@ -81,15 +81,58 @@ function opsSaveHikariBillingCharge(month,entry){
  try{PropertiesService.getScriptProperties().setProperty('OPS_BILLING_HIKARI_'+month,JSON.stringify(charge));}finally{lock.releaseLock();}
  return opsBillingDraftPreview(month);
 }
+/** Private per-invoice annotations. Approved historical receipt balance is not a new supply. */
+function opsBillingAnnotationKey_(month,property,account){
+ return 'OPS_BILL_ANNOT_'+month+'_'+property+'_'+encodeURIComponent(String(account));
+}
+function opsBillingAnnotations_(d,month,props){
+ const groups={BAMBOO:d.registry.rooms.filter(r=>r.count>0).map(r=>({account:r.room,identity:JSON.stringify([r.room,r.moveIn,r.names])})),CHOKO:d.registry.choko.filter(r=>!r.internal).map(r=>({account:r.key,identity:JSON.stringify([r.key,r.name])})),HIKARI:d.registry.hikari.map(r=>({account:r.key,identity:String(r.key)}))};
+ return Object.fromEntries(Object.entries(groups).map(([p,rows])=>[p,rows.map(r=>{
+  const raw=props.getProperty(opsBillingAnnotationKey_(month,p,r.account)),stored=raw?JSON.parse(raw):null;
+  const valid=stored&&stored.identity===r.identity;
+  return {...r,remark:valid?String(stored.remark||''):'',approved:valid?stored.approved||null:null,identityChanged:!!stored&&!valid};
+ })]));
+}
 function opsBillingPreparation(month){
  assertOwner_();const plan=opsBillingPlan_(month),d=opsReviewData();if(!d.registry.enabled)throw new Error('Confidential review disabled.');
- const db=SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('REVIEW_DB_ID'));
- const saved=intakePaySaved_(db).flatMap(s=>s.receipts||[]);
- const previous=opsShiftMonth_(month+'-01',-1).slice(0,7);
- const payments=d.invoices.filter(x=>x.property==='BAMBOO'&&x.cycle===previous&&x.classification==='EXTERNAL'&&Number.isSafeInteger(x.gross)).map(x=>{
-  const matching=saved.filter(r=>r.invoiceKey===x.testKey);
-  const received=matching.reduce((s,r)=>s+r.amount,0);
-  return {room:x.account,cycle:x.cycle,billed:x.gross,received,receiptCount:matching.length,difference:x.gross-received};
+ const props=PropertiesService.getScriptProperties(),db=SpreadsheetApp.openById(props.getProperty('REVIEW_DB_ID'));
+ const saved=intakePaySaved_(db).flatMap(s=>s.receipts||[]),annotations=opsBillingAnnotations_(d,month,props);
+ const previous=opsShiftMonth_(month+'-01',-1).slice(0,7),rentPeriod=month;
+ const prior=d.invoices.filter(x=>x.property==='BAMBOO'&&x.cycle===previous&&x.classification==='EXTERNAL'&&Number.isSafeInteger(x.gross));
+ const payments=prior.map(x=>{
+  const matching=saved.filter(r=>r.invoiceKey===x.testKey),received=matching.reduce((s,r)=>s+r.amount,0),difference=x.gross-received;
+  const room=d.registry.rooms.find(r=>r.room===x.account&&r.count>0),annotation=annotations.BAMBOO.find(r=>r.account===x.account),approval=annotation?.approved;
+  // A room number alone does not establish who owes an earlier invoice.
+  const eligible=!!(room&&room.moveIn&&x.date&&room.moveIn<=x.date&&matching.length&&Number.isSafeInteger(received)&&received>=0&&difference!==0&&prior.filter(r=>r.account===x.account).length===1);
+  const applied=!!(eligible&&approval&&approval.invoiceKey===x.testKey&&approval.billed===x.gross&&approval.received===received&&approval.difference===difference);
+  return {room:x.account,cycle:x.cycle,rentPeriod,invoiceKey:x.testKey,billed:x.gross,received,receiptCount:matching.length,difference,eligible,applied,stale:!!approval&&!applied};
  });
- return {month,previous,payments,profiles:Object.fromEntries(Object.keys(plan).map(p=>[p,opsBillingProfile_(p)]))};
+ for(const p of Object.keys(annotations))for(const a of annotations[p]){
+  // An old decision is retained but never silently re-applied after a receipt or resident changes.
+  const payment=p==='BAMBOO'?payments.find(x=>x.room===a.account&&x.applied):null;
+  a.adjustment=payment?payment.difference:0;a.adjustmentPeriod=payment?payment.rentPeriod:null;
+  a.stale=!!a.identityChanged||!!a.approved&&!payment;
+  delete a.approved;delete a.identity;delete a.identityChanged;
+ }
+ return {month,previous,payments,annotations,profiles:Object.fromEntries(Object.keys(plan).map(p=>[p,opsBillingProfile_(p)]))};
+}
+function opsSaveBillingAnnotation(month,property,account,entry){
+ assertOwner_();opsBillingPlan_(month);
+ if(!['BAMBOO','CHOKO','HIKARI'].includes(property)||!entry||typeof entry.remark!=='string'||entry.remark.length>300||entry.remark.split(/\r?\n/).length>5||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(entry.remark))throw new Error('Remarks must be at most 300 characters and five lines.');
+ const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try{
+  const d=opsReviewData(),props=PropertiesService.getScriptProperties();
+  if(!d.registry.enabled||d.invoices.some(x=>x.property===property&&x.cycle===month))throw new Error('Issued or unavailable invoice cannot be edited.');
+  const a=opsBillingAnnotations_(d,month,props)[property].find(r=>r.account===String(account));
+  if(!a)throw new Error('Invoice account not found.');
+  let approved=null;
+  if(entry.apply===true){
+   if(property!=='BAMBOO'||entry.confirmed!==true)throw new Error('Confirm previous invoice and same resident before carry-forward.');
+   const pay=opsBillingPreparation(month).payments.find(x=>x.room===String(account)&&x.eligible&&x.invoiceKey===entry.invoiceKey&&x.billed===entry.billed&&x.received===entry.received&&x.difference===entry.difference);
+   if(!pay)throw new Error('Receipt or liability changed. Refresh and review the difference again.');
+   approved={invoiceKey:pay.invoiceKey,billed:pay.billed,received:pay.received,difference:pay.difference,confirmedAt:new Date().toISOString()};
+  }
+  props.setProperty(opsBillingAnnotationKey_(month,property,account),JSON.stringify({identity:a.identity,remark:entry.remark.trim(),approved}));
+  return opsBillingPreparation(month);
+ }finally{lock.releaseLock();}
 }
