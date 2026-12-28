@@ -159,6 +159,73 @@ function intakeExistingFile_(folder,name,actor){
   const files=folder.getFilesByName(name);if(!files.hasNext())return null;
   const f=intakePrivate_(files.next(),actor);if(files.hasNext())throw new Error('Duplicate stored intake file.');return f;
 }
+
+// Structured incoming transfer statement (one month, three-column bank export).
+function intakeBankTable_(rows){
+ if(!Array.isArray(rows)||rows.length<2||rows.length>101)throw new Error('Bank export must contain 1–100 receipts.');
+ const header=rows[0].map(v=>String(v??'').trim());
+ if(header.length!==3||!/^\d+$/.test(header[0])||!/^\d+$/.test(header[1])||header[2]!=='当座')throw new Error('Unsupported bank export header.');
+ const out=rows.slice(1).map((r,i)=>{
+  if(r.length!==3)throw new Error('Bank row width mismatch.');
+  const d=String(r[0]??'').trim().match(/^(20\d{2})[./-](\d{1,2})[./-](\d{1,2})$/),date=d?d[1]+'-'+d[2].padStart(2,'0')+'-'+d[3].padStart(2,'0'):'';
+  const payer=String(r[1]??'').trim(),raw=String(r[2]??'').trim();
+  if(!stage08Date_(date)||!payer||payer.length>100||/[\u0000-\u001f\uFFFD]/.test(payer)||/^[=+\-@]/.test(payer)||!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(raw))throw new Error('Invalid bank receipt field.');
+  const amount=Number(raw.replace(/,/g,''));if(!Number.isSafeInteger(amount)||amount<1||amount>100000000)throw new Error('Invalid credit amount.');
+  return {date,payer,amount,pairing:'BANK_DIRECT',sourceRow:i+2};
+ });
+ const months=[...new Set(out.map(r=>r.date.slice(0,7)))];if(months.length!==1)throw new Error('Export one receipt month per file.');
+ return {month:months[0],rows:out};
+}
+function intakeBankCsv_(blob){
+ const bytes=blob.getBytes();if(bytes.length>250000)throw new Error('CSV size limit.');
+ let t='';try{t=blob.getDataAsString('UTF-8').replace(/^\uFEFF/,'');}catch(_){t='\uFFFD';}
+ if(t.includes('\uFFFD')){
+  try{t=blob.getDataAsString('Windows-31J');}catch(_){t=blob.getDataAsString('Shift_JIS');}
+ }
+ if(t.includes('\uFFFD')||t.includes('\u0000'))throw new Error('Unrecognized bank CSV encoding.');
+ const rows=Utilities.parseCsv(t).filter(r=>r.some(x=>String(x).trim()!==''));
+ return intakeBankTable_(rows);
+}
+function intakeBankXlsx_(blob){
+ if(blob.getBytes().length>250000)throw new Error('Excel size limit.');
+ const parts=Utilities.unzip(blob.copyBlob().setContentType('application/zip'));
+ if(parts.length>30||parts.reduce((n,p)=>n+p.getBytes().length,0)>2000000)throw new Error('Excel package size limit.');
+ if(parts.some(p=>/externalLinks|vbaProject|embeddings|activeX|connections\.xml/i.test(p.getName())))throw new Error('Unsupported linked or executable workbook.');
+ const files=new Map();for(const p of parts){if(files.has(p.getName()))throw new Error('Duplicate workbook part.');files.set(p.getName(),p);}
+ const xml=path=>{const p=files.get(path);if(!p)throw new Error('Workbook part missing.');const t=p.getDataAsString('UTF-8');if(/<!DOCTYPE|<!ENTITY/i.test(t))throw new Error('Unsafe workbook XML.');return XmlService.parse(t).getRootElement();};
+ const book=xml('xl/workbook.xml'),bn=book.getNamespace(),sheets=book.getChild('sheets',bn)?.getChildren('sheet',bn)||[];
+ if(sheets.length!==1||[...files.keys()].filter(p=>/^xl\/worksheets\/sheet\d+\.xml$/.test(p)).length!==1)throw new Error('Only a single-sheet bank export is supported.');
+ const rels=xml('xl/_rels/workbook.xml.rels'),rn=rels.getNamespace(),sheetId=sheets[0].getAttribute('id',XmlService.getNamespace('http://schemas.openxmlformats.org/officeDocument/2006/relationships'))?.getValue();
+ const rel=rels.getChildren('Relationship',rn).filter(e=>e.getAttribute('Id')?.getValue()===sheetId&&e.getAttribute('Type')?.getValue().endsWith('/worksheet')&&!e.getAttribute('TargetMode')&&['worksheets/sheet1.xml','/xl/worksheets/sheet1.xml'].includes(e.getAttribute('Target')?.getValue()));
+ if(rel.length!==1)throw new Error('Unsupported Excel sheet mapping.');
+ const strings=files.has('xl/sharedStrings.xml')?(()=>{const sr=xml('xl/sharedStrings.xml'),ns=sr.getNamespace();return sr.getChildren('si',ns).map(x=>{const direct=x.getChild('t',ns);return direct?direct.getText():x.getChildren('r',ns).map(y=>y.getChild('t',ns)?.getText()||'').join('');});})():[];
+ const root=xml('xl/worksheets/sheet1.xml'),ns=root.getNamespace(),data=root.getChild('sheetData',ns);if(!data)throw new Error('Missing worksheet data.');
+ const rows=data.getChildren('row',ns).map((row,i)=>{
+  const a=[];if(Number(row.getAttribute('r')?.getValue())!==i+1)throw new Error('Unexpected worksheet row.');
+  for(const cell of row.getChildren('c',ns)){
+   if(cell.getChild('f',ns))throw new Error('Formula cells are not allowed.');
+   const ref=cell.getAttribute('r')?.getValue()||'',m=ref.match(/^([ABC])(\d+)$/),type=cell.getAttribute('t')?.getValue()||'n',v=cell.getChild('v',ns)?.getText()||'';
+   if(!m||Number(m[2])!==i+1||a[m[1].charCodeAt(0)-65]!==undefined)throw new Error('Unexpected worksheet column.');
+   const n=m[1].charCodeAt(0)-65;
+   if(type==='s'){const k=Number(v);if(!/^\d+$/.test(v)||strings[k]===undefined)throw new Error('Invalid shared text.');a[n]=strings[k];}
+   else if(type==='n')a[n]=v;
+   else if(type==='inlineStr'){a[n]=cell.getChild('is',ns)?.getChild('t',ns)?.getText()||'';}
+   else throw new Error('Unsupported bank worksheet cell type.');
+  }
+  return a;
+ });
+ return intakeBankTable_(rows);
+}
+function intakeBankRead_(blob,extension){return extension==='.csv'?intakeBankCsv_(blob):intakeBankXlsx_(blob);}
+function intakeAttachmentExt_(a,cls){
+ const name=String(a.getName()||'').toLowerCase(),mime=String(a.getContentType()||'').toLowerCase().split(';')[0].trim();
+ if(cls.property==='BAMBOO'&&cls.type==='PAYMENTS'){
+  if(name.endsWith('.csv')&&['text/csv','application/csv','text/plain','application/vnd.ms-excel','application/octet-stream'].includes(mime))return '.csv';
+  if(name.endsWith('.xlsx')&&['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/octet-stream'].includes(mime))return '.xlsx';
+ }
+ return {'application/pdf':'.pdf','image/jpeg':'.jpg','image/png':'.png','image/gif':'.gif','image/bmp':'.bmp'}[mime]||null;
+}
+
 function intakeProcess_(event){
   const actor=intakeOwner_(event),lock=LockService.getScriptLock();if(!lock.tryLock(1000))return {busy:true};
   try{
@@ -182,24 +249,27 @@ function intakeProcess_(event){
       let complete=true;
       for(const a of attachments){
         if(Date.now()-started>150000){complete=false;break;}
-        if(!/^(application\/pdf|image\/(jpeg|png|gif|bmp))$/i.test(a.getContentType())){complete=false;errors++;continue;}
+        const extension=intakeAttachmentExt_(a,cls);if(!extension){complete=false;errors++;continue;}
         if(a.getBytes().length>10000000){complete=false;errors++;continue;}
         const hash=intakeHash_(a);if(seen.has(hash)){duplicates++;continue;}
         const propFolder=intakeFolder_(base,cls.property,actor), originalFolder=intakeFolder_(propFolder,'Originals - Pending Review',actor), ocrFolder=intakeFolder_(propFolder,'OCR - Pending Review',actor);
-        const extension={'application/pdf':'.pdf','image/jpeg':'.jpg','image/png':'.png','image/gif':'.gif','image/bmp':'.bmp'}[a.getContentType().toLowerCase()];
+
         const originalName=hash+extension, docName=hash+' OCR';
         let original=intakeExistingFile_(originalFolder,originalName,actor);
         if(!original)original=intakePrivate_(originalFolder.createFile(a.copyBlob().setName(originalName)),actor);
         if(intakeHash_(original.getBlob())!==hash)throw new Error('Stored original hash mismatch.');
         let doc=null,result={},status='OCR_PENDING_REVIEW',note='No ledger changes. Verify original and all extracted fields.';
+        const bank=['.csv','.xlsx'].includes(extension);
         try{
+          if(bank){result=intakeBankRead_(original.getBlob(),extension);if(cls.hint&&cls.hint!==result.month)throw new Error('Subject month and bank month differ.');status='BANK_PENDING_REVIEW';note='Direct bank data. Verify source and invoice assignments; no ledger changes.';}
+          else{
           if(a.getBytes().length>2000000)throw new Error('OCR size limit.');
           doc=intakeExistingFile_(ocrFolder,docName,actor);
           if(!doc){const d=Drive.Files.create({name:docName,mimeType:'application/vnd.google-apps.document',parents:[ocrFolder.getId()]},a.copyBlob(),{ocrLanguage:'ja',fields:'id'});doc=intakePrivate_(DriveApp.getFileById(d.id),actor);}
           const body=intakeReadText_(doc);
-          result=intakeExtract_(body,cls.type);
-        }catch(e){status='OCR_ERROR_REVIEW';note='OCR read/extraction failed. Original retained; retry permitted.';console.warn('OCR read/extraction: '+String(e.message||e).slice(0,300));errors++;}
-        const json=JSON.stringify(result);if(json.length>40000){status='OCR_ERROR_REVIEW';note='Candidate output too large. Review the OCR document directly.';}
+          result=intakeExtract_(body,cls.type);}
+        }catch(e){status=bank?'BANK_ERROR_REVIEW':'OCR_ERROR_REVIEW';note=bank?'Bank file rejected. Check format and month; re-export a corrected file.':'OCR read/extraction failed. Original retained; retry permitted.';console.warn(bank?'Bank file format validation failed.':('OCR read/extraction: '+String(e.message||e).slice(0,300)));errors++;}
+        const json=JSON.stringify(result);if(json.length>40000){status=bank?'BANK_ERROR_REVIEW':'OCR_ERROR_REVIEW';note='Candidate output too large. Review the OCR document directly.';}
         c.sh.appendRow([hash,Utilities.formatDate(msg.getDate(),'Asia/Tokyo','yyyy-MM-dd HH:mm:ss'),email,subject,cls.property,cls.type,cls.hint,a.getName(),original.getUrl(),doc?doc.getUrl():'',json.length<=40000?json:'',status,note,item.id].map(intakeCell_));
         SpreadsheetApp.flush();seen.add(hash);saved++;
       }
@@ -344,7 +414,7 @@ function opsApproveBambooIntake(key,entry){
 
 
 /** Handwritten payment OCR: preserve uncertain or unpaired fields for owner review. */
-function intakePayKana_(v){return String(v||'').normalize('NFKC').replace(/[\u3041-\u3096]/g,s=>String.fromCharCode(s.charCodeAt(0)+96)).replace(/[\s・･、,]/g,'');}
+function intakePayKana_(v){return String(v||'').normalize('NFKC').replace(/[\u3041-\u3096]/g,s=>String.fromCharCode(s.charCodeAt(0)+96)).replace(/[ァィゥェォッャュョヮ]/g,c=>({'ァ':'ア','ィ':'イ','ゥ':'ウ','ェ':'エ','ォ':'オ','ッ':'ツ','ャ':'ヤ','ュ':'ユ','ョ':'ヨ','ヮ':'ワ'})[c]).replace(/[\s・･、,]/g,'');}
 function intakePayMonth_(subject){const dates=[...String(subject||'').normalize('NFKC').matchAll(/\b(20\d{2})\s*[-/.]\s*(0?[1-9]|1[0-2])\b/g)].map(m=>m[1]+'-'+m[2].padStart(2,'0'));return new Set(dates).size===1?dates[0]:'';}
 function intakePayParse_(text,hint){
  const rows=[],pending=[],amounts=[];let lastDay=0,month=hint;
@@ -414,7 +484,9 @@ function opsPaymentIntakeRows(){
  const records=c.sh.getLastRow()>1?c.sh.getRange(2,1,c.sh.getLastRow()-1,INTAKE_HEADERS_.length).getDisplayValues():[];
  const pending=records.filter(r=>r[4]==='BAMBOO'&&r[5]==='PAYMENTS'&&!saved.some(s=>s.key===r[0])).map(r=>{
   const month=intakePayMonth_(r[3])||r[6],data={key:r[0],filename:r[7],received:r[1],month,original:opsOriginal_(r[8]),ocr:opsOriginal_(r[9]),status:r[11],rows:[]};
-  if(r[11]==='OCR_PENDING_REVIEW'&&r[9]){
+  if(r[11]==='BANK_PENDING_REVIEW'){
+   const result=JSON.parse(r[10]||'{}');data.month=result.month;data.direct=true;data.rows=result.rows.map(x=>({...x,room:intakePayMatch_(x.payer,aliases)}));
+  }else if(r[11]==='OCR_PENDING_REVIEW'&&r[9]){
    const base=intakeFolder_(c.root,'08 Incoming Documents',actor),prop=intakeFolder_(base,'BAMBOO',actor),folder=intakeFolder_(prop,'OCR - Pending Review',actor),doc=intakeExistingFile_(folder,r[0]+' OCR',actor);
    if(doc)data.rows=intakePayParse_(intakeReadText_(doc),month).map(x=>({...x,room:intakePayMatch_(x.payer,aliases)}));
   }
@@ -429,13 +501,19 @@ function opsApprovePaymentIntake(key,entry){
   if(!/^[a-f0-9]{64}$/.test(key||'')||entry?.confirmed!==true||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(entry.month||'')||!Array.isArray(entry.rows)||entry.rows.length<1||entry.rows.length>100)throw new Error('Complete and verify the report.');
   const c=intakeContext_(actor,false),db=SpreadsheetApp.openById(c.p.getProperty('REVIEW_DB_ID')),saved=intakePaySaved_(db);
   if(saved.some(x=>x.key===key))throw new Error('Report already approved.');
-  const matches=c.sh.getRange(2,1,Math.max(1,c.sh.getLastRow()-1),INTAKE_HEADERS_.length).getDisplayValues().filter(r=>r[0]===key&&r[4]==='BAMBOO'&&r[5]==='PAYMENTS'&&r[11]==='OCR_PENDING_REVIEW');
+  const matches=c.sh.getRange(2,1,Math.max(1,c.sh.getLastRow()-1),INTAKE_HEADERS_.length).getDisplayValues().filter(r=>r[0]===key&&r[4]==='BAMBOO'&&r[5]==='PAYMENTS'&&['OCR_PENDING_REVIEW','BANK_PENDING_REVIEW'].includes(r[11]));
   if(matches.length!==1)throw new Error('Pending source missing or ambiguous.');
   const base=intakeFolder_(c.root,'08 Incoming Documents',actor),prop=intakeFolder_(base,'BAMBOO',actor),folder=intakeFolder_(prop,'Originals - Pending Review',actor);
-  const files=['.pdf','.jpg','.png','.gif','.bmp'].map(ext=>intakeExistingFile_(folder,key+ext,actor)).filter(Boolean);
+  const files=['.pdf','.jpg','.png','.gif','.bmp','.csv','.xlsx'].map(ext=>intakeExistingFile_(folder,key+ext,actor)).filter(Boolean);
   if(files.length!==1||intakeHash_(files[0].getBlob())!==key)throw new Error('Original missing or hash mismatch.');
+  if(matches[0][11]==='BANK_PENDING_REVIEW'){
+   const ext=files[0].getName().endsWith('.csv')?'.csv':files[0].getName().endsWith('.xlsx')?'.xlsx':null;
+   if(!ext)throw new Error('Structured original format mismatch.');
+   const bank=intakeBankRead_(files[0].getBlob(),ext);
+   if(bank.month!==entry.month||entry.rows.length!==bank.rows.length||bank.rows.some((r,i)=>r.date!==entry.rows[i].date||r.payer!==String(entry.rows[i].payer||'').trim()||r.amount!==entry.rows[i].amount))throw new Error('Bank receipt fields changed or rows omitted. Verify against original.');
+  }
   const invoices=opsReviewData().invoices.filter(x=>x.property==='BAMBOO'&&x.classification==='EXTERNAL'&&Number.isSafeInteger(x.gross));
-  const prior=saved.flatMap(x=>x.receipts),seen=new Set(),rows=[];let skipped=0;
+  const prior=saved.flatMap(x=>x.receipts),seen=new Set(),matchedPrior=new Set(),rows=[];let skipped=0;
   for(const r of entry.rows){
    const date=stage08Date_(r.date),payer=String(r.payer||'').trim(),amount=r.amount,invoice=invoices.filter(x=>x.testKey===r.invoiceKey&&x.account===String(r.room)&&date&&x.date&&x.date<=date);
    if(!date||date.slice(0,7)!==entry.month||!payer||payer.length>100||!Number.isSafeInteger(amount)||amount<1||amount>100000000||invoice.length!==1)throw new Error('Invalid receipt or invoice selection. Verify each row and the receipt month.');
@@ -447,7 +525,12 @@ function opsApprovePaymentIntake(key,entry){
    if(match.kind==='AMBIGUOUS')throw new Error('Ambiguous previously approved receipt. Owner review required.');
    if(match.kind==='EXACT'){
     if(match.receipt.room!==row.room||match.receipt.invoiceKey!==row.invoiceKey)throw new Error('An already approved receipt has a different invoice or room. Do not reassign it here.');
-    skipped++;continue;
+    if(matchedPrior.has(match.receipt))throw new Error('Same prior receipt referenced twice.');matchedPrior.add(match.receipt);skipped++;continue;
+   }
+   if(r.sameReceiptConfirmed===true){
+    const possible=prior.filter(p=>p.date===row.date&&p.amount===row.amount&&p.room===row.room&&p.invoiceKey===row.invoiceKey);
+    if(match.kind!=='POSSIBLE'||possible.length!==1||r.distinctConfirmed===true)throw new Error('Cannot identify a unique previously approved receipt to exclude.');
+    if(matchedPrior.has(possible[0]))throw new Error('Same prior receipt referenced twice.');matchedPrior.add(possible[0]);skipped++;continue;
    }
    if(match.kind==='POSSIBLE'&&r.distinctConfirmed!==true)throw new Error('A similar receipt was previously approved. Confirm that this is a separate receipt.');
    rows.push(row);
