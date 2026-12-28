@@ -111,7 +111,7 @@
 .ops-billing-management>p.muted{margin:5px 0 10px}.ops-billing-management-actions{display:flex!important;flex-wrap:wrap;align-items:center;gap:6px}.ops-billing-management-actions button{min-height:32px;padding:6px 10px}
 .ops-billing-compact table td,.ops-billing-compact table th{padding:6px 8px!important;vertical-align:middle;line-height:1.25}
 .ops-billing-compact .actions{gap:5px;margin:0!important;align-items:center;display:flex;flex-wrap:wrap}.ops-billing-compact button{font-size:12px;padding:5px 9px!important;min-height:28px!important;line-height:1.2}.ops-billing-compact tr.ops-billing-exception td{background:#fff1c7!important}.ops-billing-compact tr.ops-billing-exception td:first-child{box-shadow:inset 3px 0 #d89e21}.ops-billing-review-label{font-size:11px;color:#8a5900;font-weight:600;white-space:nowrap}
-</style></head><body><div class="shell"><aside id="sidebar"><div class="brand"><span class="mark">S</span><div><b>SASAYA</b><small>PROPERTY OPERATIONS</small></div></div><div class="nav-label" data-ja="業務メニュー" data-en="WORKSPACE">業務メニュー</div><nav id="nav" aria-label="Main navigation"></nav><div class="side-end"><span class="status-dot"></span><span data-ja="非公開パイロット • v0.6" data-en="Private pilot • v0.6">非公開パイロット • v0.6</span></div></aside><main><header class="top"><div class="top-left"><button id="menu" class="icon-button" aria-label="Menu">☰</button><div><small data-ja="株式会社笹屋" data-en="Sasaya Co., Ltd.">株式会社笹屋</small><h1 id="page-title">ダッシュボード</h1></div></div><div class="top-actions"><div class="lang" aria-label="Language"><button id="ja">日本語</button><button id="en">English</button></div><span class="avatar">S</span></div></header><div class="content"><div id="notice" class="notice" role="status"></div><section id="pilot-panel"><h3 data-ja="非公開データベース接続テスト" data-en="Private database connection test">非公開データベース接続テスト</h3><p id="pilot-result" role="status" aria-live="polite">接続確認中 / Checking connection</p><button type="button" class="secondary" id="pilot-refresh" data-ja="再読込" data-en="Reload database">再読込</button><button type="button" class="primary" id="pilot-a" disabled data-ja="架空テスト A を保存" data-en="Save synthetic test A">架空テスト A を保存</button><button type="button" class="primary" id="pilot-b" disabled data-ja="架空テスト B を保存" data-en="Save synthetic test B">架空テスト B を保存</button><p class="muted" data-ja="接続テストと固定の架空契約登録テストのみ保存します。他の画面は見本です。" data-en="Connection test and the fixed synthetic register panel write to the database. Other screens remain demonstrations.">接続テストのみ実データベースに保存します。他の画面は引き続き架空データの試作版です。</p></section><div class="filters"><div><label for="month" data-ja="処理月" data-en="Billing month">処理月</label><input id="month" type="month" value="2026-12"></div><div><label for="property" data-ja="対象物件" data-en="Property">対象物件</label><select id="property"></select></div><span id="cycle" class="muted"></span></div><div id="view"></div></div><footer> SASAYA • Property Operations Center <span data-ja="試作版 / 実データ登録不可" data-en="Prototype / No live records">試作版 / 実データ登録不可</span></footer></main></div><button id="page-top" class="back-top" aria-label="Back to top" title="Back to top">↑</button><dialog id="detail"><div class="dialog-tools"><button id="detail-top" class="back-top" aria-label="Back to top" title="Back to top">↑</button><button id="close-dialog" class="secondary" data-ja="閉じる" data-en="Close">閉じる</button></div><div id="dialog-content"></div></dialog><div id="print-area"></div><script>
+</style><style>#ops-read-wait{width:min(390px,90vw);max-width:90vw;padding:30px 24px;text-align:center;border:1px solid #d7e1dc;border-radius:14px;box-shadow:0 12px 45px #102b2350;color:#203a32;background:#fff}#ops-read-wait::backdrop{background:#18352b80}#ops-read-wait p{margin:10px 0 0;font-size:13px}.ops-wait-spinner{width:36px;height:36px;margin:0 auto 18px;border:4px solid #dce9e3;border-top-color:#205548;border-radius:50%;animation:opsWaitSpin .85s linear infinite}@keyframes opsWaitSpin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.ops-wait-spinner{animation-duration:2s}}@media print{#ops-read-wait{display:none!important}}</style></head><body><div class="shell"><aside id="sidebar"><div class="brand"><span class="mark">S</span><div><b>SASAYA</b><small>PROPERTY OPERATIONS</small></div></div><div class="nav-label" data-ja="業務メニュー" data-en="WORKSPACE">業務メニュー</div><nav id="nav" aria-label="Main navigation"></nav><div class="side-end"><span class="status-dot"></span><span data-ja="非公開パイロット • v0.6" data-en="Private pilot • v0.6">非公開パイロット • v0.6</span></div></aside><main><header class="top"><div class="top-left"><button id="menu" class="icon-button" aria-label="Menu">☰</button><div><small data-ja="株式会社笹屋" data-en="Sasaya Co., Ltd.">株式会社笹屋</small><h1 id="page-title">ダッシュボード</h1></div></div><div class="top-actions"><div class="lang" aria-label="Language"><button id="ja">日本語</button><button id="en">English</button></div><span class="avatar">S</span></div></header><div class="content"><div id="notice" class="notice" role="status"></div><section id="pilot-panel"><h3 data-ja="非公開データベース接続テスト" data-en="Private database connection test">非公開データベース接続テスト</h3><p id="pilot-result" role="status" aria-live="polite">接続確認中 / Checking connection</p><button type="button" class="secondary" id="pilot-refresh" data-ja="再読込" data-en="Reload database">再読込</button><button type="button" class="primary" id="pilot-a" disabled data-ja="架空テスト A を保存" data-en="Save synthetic test A">架空テスト A を保存</button><button type="button" class="primary" id="pilot-b" disabled data-ja="架空テスト B を保存" data-en="Save synthetic test B">架空テスト B を保存</button><p class="muted" data-ja="接続テストと固定の架空契約登録テストのみ保存します。他の画面は見本です。" data-en="Connection test and the fixed synthetic register panel write to the database. Other screens remain demonstrations.">接続テストのみ実データベースに保存します。他の画面は引き続き架空データの試作版です。</p></section><div class="filters"><div><label for="month" data-ja="処理月" data-en="Billing month">処理月</label><input id="month" type="month" value="2026-12"></div><div><label for="property" data-ja="対象物件" data-en="Property">対象物件</label><select id="property"></select></div><span id="cycle" class="muted"></span></div><div id="view"></div></div><footer> SASAYA • Property Operations Center <span data-ja="試作版 / 実データ登録不可" data-en="Prototype / No live records">試作版 / 実データ登録不可</span></footer></main></div><button id="page-top" class="back-top" aria-label="Back to top" title="Back to top">↑</button><dialog id="detail"><div class="dialog-tools"><button id="detail-top" class="back-top" aria-label="Back to top" title="Back to top">↑</button><button id="close-dialog" class="secondary" data-ja="閉じる" data-en="Close">閉じる</button></div><div id="dialog-content"></div></dialog><div id="print-area"></div><script>
 'use strict';
 const $=id=>document.getElementById(id);
 const T=(ja,en)=>state.lang==='ja'?ja:en;
@@ -625,6 +625,16 @@ document.addEventListener('click',ev=>{
 })();
 
 let opsBillingPrep=null,opsBillingPrepBusy=false,opsBillingPrepFailed=false;
+// Modal progress for real server reads; no fake percentage or permanent page lock.
+const opsReadWaits=new Map();let opsReadWaitDialog=null,opsReadWaitTimer=null;
+function opsReadWait(label){
+ const token=Symbol(),started=Date.now();opsReadWaits.set(token,{label,started});
+ if(!opsReadWaitDialog){const el=document.createElement('dialog');el.id='ops-read-wait';el.setAttribute('aria-labelledby','ops-read-wait-label');el.innerHTML='<div class="ops-wait-spinner" aria-hidden="true"></div><strong id="ops-read-wait-label" role="status"></strong><p id="ops-read-wait-time" class="muted"></p><p id="ops-read-wait-help"></p>';el.addEventListener('cancel',ev=>ev.preventDefault());document.body.append(el);opsReadWaitDialog=el;}
+ const tick=()=>{const current=[...opsReadWaits.values()].slice(-1)[0];if(!current)return;const sec=Math.floor((Date.now()-current.started)/1000);$('ops-read-wait-label').textContent=current.label;$('ops-read-wait-time').textContent=T('経過時間：','Elapsed: ')+sec+' '+T('秒','sec');$('ops-read-wait-help').textContent=sec>=15?T('処理を続けています。更新や戻る操作をせずにお待ちください。','Still waiting for the server. Please wait rather than refresh or go back.'):T('読み込みが終わるまでお待ちください。','Please wait while the data loads.');};
+ if(!opsReadWaitDialog.open)opsReadWaitDialog.showModal();tick();if(!opsReadWaitTimer)opsReadWaitTimer=setInterval(tick,1000);
+ return ()=>{opsReadWaits.delete(token);if(!opsReadWaits.size){clearInterval(opsReadWaitTimer);opsReadWaitTimer=null;if(opsReadWaitDialog.open)opsReadWaitDialog.close();}else tick();};
+}
+window.addEventListener('beforeunload',ev=>{if(opsReadWaits.size){ev.preventDefault();ev.returnValue='';}});
 let opsGroupPay=null,opsGroupPayBusy=false,opsGroupPayFailed=false;
 // Actual-data review preview. Never generates a live invoice or writes a record.
 function opsDraftBambooTotal(x,v){
@@ -639,15 +649,15 @@ function opsInvoiceAnnotation(property,account){
 function opsBambooNetDue(x,v){const base=opsDraftBambooTotal(x,v),adj=opsInvoiceAnnotation('BAMBOO',x.room).adjustment||0;return Number.isSafeInteger(base)&&base+adj>=0?base+adj:null}
 function opsDraftInvoiceModels(d,v,p){
  if(!v||!v.plan?.[p])return [];
- const plan=v.plan[p],profile=opsBillingPrep?.month===state.month?opsBillingPrep.profiles?.[p]:null;
+ const plan=v.plan[p],rawProfile=opsBillingPrep?.month===state.month?opsBillingPrep.profiles?.[p]:null,profile=rawProfile?{...rawProfile,seal:rawProfile.seal||opsBillingPrep.sharedSeal||''}:null;
  if(p==='BAMBOO')return (v.bamboo||[]).map(x=>({
   property:p,account:x.room,unit:x.room,name:(x.names||[]).join(' / '),annotation:opsInvoiceAnnotation(p,x.room),issue:plan.issue,dueMonth:plan.dueMonth,profile,
   lines:[['家賃',plan.rent,x.rent],['共益費',plan.rent,x.management],['電気代',plan.utility,x.utility]],
   total:opsDraftBambooTotal(x,v),tax:x.utilityTax,internal:false,
   notes:['登録料は入居時のみ。継続入居・更新時は再請求なし。',...(!Number.isSafeInteger(x.utility)?['光熱費未確定。表示小計は請求確定額ではありません。']:['光熱費配賦・税額は要確認。']),...(x.renewalPending?['契約更新未確認。継続入居を前提とした試算。']:[]),...(x.occupancyReview?['入居履歴・負担者の照合が必要。']:[]),...(x.advanceReview?['前払金・対象月の照合が必要。']:[])]
  }));
- if(p==='CHOKO')return (d.registry.choko||[]).map(x=>({
-  property:p,account:x.key,unit:x.label,name:x.name,annotation:opsInvoiceAnnotation(p,x.key),issue:plan.issue,dueMonth:plan.dueMonth,profile,evidence:v.chokoEvidence||[],accounts:d.registry.choko||[],lines:[['電気料金',plan.utility,null],['水道料金',plan.utility,null]],total:null,tax:null,internal:x.internal===true,
+ if(p==='CHOKO')return (v.chokoAccounts||d.registry.choko||[]).map(x=>({
+  property:p,account:x.key,unit:x.label,name:x.name,annotation:opsInvoiceAnnotation(p,x.key),issue:plan.issue,dueMonth:plan.dueMonth,profile,evidence:v.chokoEvidence||[],accounts:v.chokoAccounts||d.registry.choko||[],lines:[['電気料金',plan.utility,null],['水道料金',plan.utility,null]],total:null,tax:null,internal:x.internal===true,
   notes:['供給会社の請求・対象期間・配賦率・水道請求有無を確認後に確定。',...(x.internal?['社内配賦（外部請求対象外）。']:[])]
  }));
  if(p==='HIKARI')return (v.hikari||[]).map(x=>({
@@ -695,10 +705,10 @@ function opsDraftInvoiceMarkup(x){
 }
 function opsLoad(){
  if(opsDeveloper||opsReviewBusy)return;
- opsReviewAttempted=true;opsReviewBusy=true;opsReviewError=false;opsReviewCache=null;render();
- const fail=()=>{opsReviewBusy=false;opsReviewError=true;opsReviewCache=null;render()};
+ opsReviewAttempted=true;opsReviewBusy=true;opsReviewError=false;opsReviewCache=null;render();const done=opsReadWait(T('管理データを読み込み中','Loading operations data'));
+ const fail=()=>{done();opsReviewBusy=false;opsReviewError=true;opsReviewCache=null;render()};
  if(typeof google==='undefined'||!google.script?.run){fail();return}
- google.script.run.withSuccessHandler(x=>{opsReviewBusy=false;opsReviewCache=opsDeveloper?null:x;render()}).withFailureHandler(fail).opsReviewData();
+ google.script.run.withSuccessHandler(x=>{done();opsReviewBusy=false;opsReviewCache=opsDeveloper?null:x;render()}).withFailureHandler(fail).opsReviewData();
 }
 (()=>{
  const prior=render,e=x=>esc(x==null||x===''?'—':String(x)),m=x=>x==null?'—':esc(yen(x)),t=(j,en)=>T(j,en);
@@ -721,8 +731,8 @@ function opsLoad(){
  }
  let intakeRows=null,intakeBusy=false,intakeError=false,intakeSaving=false;
  function loadIntake(){
-  if(intakeBusy||opsDeveloper)return;intakeBusy=true;intakeError=false;render();
-  google.script.run.withSuccessHandler(rows=>{intakeRows=opsDeveloper?null:rows;intakeBusy=false;render()}).withFailureHandler(()=>{intakeBusy=false;intakeError=true;render()}).opsIntakeRows();
+  if(intakeBusy||opsDeveloper)return;intakeBusy=true;intakeError=false;render();const done=opsReadWait(t('光熱費書類を読み込み中','Loading utility documents'));
+  google.script.run.withSuccessHandler(rows=>{done();intakeRows=opsDeveloper?null:rows;intakeBusy=false;render()}).withFailureHandler(()=>{done();intakeBusy=false;intakeError=true;render()}).opsIntakeRows();
  }
  function intakeRecord(x){
   const field=(label,name,value,type='number',min=0)=>'<label>'+label+'<input name="'+name+'" type="'+type+'" '+(type==='number'?'min="'+min+'" step="1"':'')+' value="'+esc(value??'')+'" required></label>';
@@ -790,7 +800,7 @@ function opsLoad(){
   if(!entry.confirmed||!entry.month||!entry.start||!entry.end||entry.meters.some(n=>Object.values(n).some(v=>!Number.isSafeInteger(v)||v<0))){alert(t('原本照合・全項目の入力が必要です。','Check original and complete every field.'));return}
   if(!confirm(t('確認用請求台帳へ反映しますか？発行は行いません。','Add verified supplier bills to draft billing? No invoices will be issued.')))return;
   intakeSaving=true;b.disabled=true;
-  google.script.run.withFailureHandler(err=>{intakeSaving=false;b.disabled=false;alert(t('承認不可。','Approval failed. ')+String(err?.message||''))}).withSuccessHandler(r=>{intakeSaving=false;if($('detail').open&&$('dialog-content').contains(b))$('detail').close();intakeRows=null;draft=null;draftKey='';opsLoad();alert(t('確認済。請求書案に反映しました。','Verified. Open Monthly billing for the updated draft.'))}).opsApproveBambooIntake(b.dataset.intakeApprove,entry);
+  google.script.run.withFailureHandler(err=>{intakeSaving=false;b.disabled=false;alert(t('承認不可。','Approval failed. ')+String(err?.message||''))}).withSuccessHandler(r=>{intakeSaving=false;if($('detail').open&&$('dialog-content').contains(b))$('detail').close();intakeRows=null;draft=null;draftKey='';draftError=false;opsBillingPrep=null;opsBillingPrepFailed=false;opsLoad();alert(t('確認済。請求書案に反映しました。','Verified. Open Monthly billing for the updated draft.'))}).opsApproveBambooIntake(b.dataset.intakeApprove,entry);
  }
  function utility(d){const rows=d.utility.filter(x=>pick(x.property)&&(!utilMonth||x.month===utilMonth)),months=[...new Set(d.utility.map(x=>x.month))].sort().reverse();
  return intakePanel(d)+card(t('光熱費台帳','Supplier bill register'),'<label>'+t('供給月','Supplier month')+'</label><select id="ops-util-month"><option value="">'+t('全期間','All months')+'</option>'+months.map(x=>'<option '+(x===utilMonth?'selected':'')+'>'+e(x)+'</option>').join('')+'</select><p>'+t('電力2種を別管理。原本税額を保持し、内税試算は参考のみ。重複除外は請求に使用しません。','Separate power types. Printed tax is preserved; calculated tax is reference only. Excluded duplicates are not used for billing.')+'</p>'+
@@ -819,6 +829,7 @@ function opsLoad(){
   const statuses=props.map(p=>'<span class="ops-billing-config-status '+(prep?.profiles?.[p]?'configured':'')+'">'+e(p)+' · '+(prep?.profiles?.[p]?t('設定済','Configured'):prep?t('未設定','Not configured'):t('確認中','Checking'))+'</span>').join('');
   let html='<section class="card ops-billing-management"><div class="ops-billing-management-heading"><h3>'+e(heading('発行準備','Invoice preparation'))+'</h3><div class="ops-billing-config-statuses">'+statuses+'</div></div><p class="muted">'+t('管理用設定 · 全請求月共通','Management settings · reused across billing months')+'</p><div class="actions ops-billing-management-actions"><button class="primary" id="ops-billing-import">'+t('請求書設定を一括取込','Import invoice profiles & seal')+'</button>'+props.map(profileButton).join('')+(prep?'<button class="secondary" id="ops-billing-retry">'+t('入金・備考を再読込','Refresh receipts / remarks')+'</button>':'')+'</div>';
   if(future.length)html+='<div class="actions" style="margin-top:8px"><button id="ops-draft" class="secondary" '+(draftBusy?'disabled':'')+'>'+t('請求額を再計算','Recalculate invoices')+'</button>'+(draftBusy?'<span class="muted">'+t('計算中…','Calculating…')+'</span>':draftError?'<span class="badge warn">'+t('計算不可・再計算してください','Calculation unavailable · retry')+'</span>':'')+'<span class="muted">'+t('未発行・確認用','Draft review only')+'</span></div>';
+  if(prep?.loadedAt)html+='<p class="muted">'+t('データ取得（日本時間）：','Data loaded (JST): ')+e(prep.loadedAt)+'</p>';
   if(opsBillingPrepFailed)html+='<p class="badge warn">'+t('準備データを取得できません','Could not load preparation data')+' <button class="secondary" id="ops-billing-retry">'+t('再読込','Retry')+'</button></p>';
   else if(!prep)html+='<p class="muted">'+t('準備データ確認中…','Checking preparation data…')+'</p>';
   return html+'</section>';
@@ -832,7 +843,7 @@ function opsLoad(){
  if(!v)return '';
  const plan=v.plan[p], top='<p>'+t('発行予定','Issue date')+' '+e(plan.issue)+' · '+t('振込期日月','Due month')+' '+e(plan.dueMonth)+(p==='BAMBOO'?' · '+t('家賃・共益費対象','Rent/common fee period')+' '+e(plan.rent):'')+(p==='HIKARI'?' · '+t('給与負担対象','Payroll contribution period')+' '+e(v.hikariCharge?.serviceMonth||plan.rent):' · '+t('光熱費対象','Utility month')+' '+e(plan.utility))+'</p>';
  if(p==='BAMBOO')return card(p+' · '+heading('請求候補','Draft billing'),top+batchButton(p)+compactTable([['部屋','Room'],['入居者','Resident Name'],['家賃','Rent'],['共益費','Common fee'],['光熱費','Utilities'],['前回差額','Prior balance'],['合計','Total'],['入税10%','Included tax'],['帳票','Invoice']],v.bamboo.map((x,i)=>[e(x.room),opsNameLines(x),m(x.rent),m(x.management),Number.isSafeInteger(x.utility)?m(x.utility)+' · '+x.utilityDays+' '+t('日','days'):pending(v.bambooEvidence.length)+(x.utilityApprovalAvailable?'<div><button class="secondary" data-utility-liability="'+esc(x.room)+'">'+t('現入居者負担を確認','Confirm utility liability')+'</button></div>':''),opsInvoiceAnnotation(p,x.room).adjustment?m(opsInvoiceAnnotation(p,x.room).adjustment)+(opsInvoiceAnnotation(p,x.room).provisional?' <span class="ops-billing-review-label">'+t('要確認','Review')+'</span>':''):opsInvoiceAnnotation(p,x.room).requiresReview?t('要確認','Review'):'—',opsBambooNetDue(x,v)!==null?m(opsBambooNetDue(x,v))+' *':'—',m(x.utilityTax),previewButton(p,i)]),v.bamboo.map(x=>!!opsInvoiceAnnotation(p,x.room).requiresReview||!!opsInvoiceAnnotation(p,x.room).paymentNotice||opsBambooNetDue(x,v)===null))+'<p class="muted">'+t('* 暫定金額。登録料は入居時のみ、継続入居・更新時は再請求なし。未確定の光熱費・契約情報は別途確認。','* Provisional total. Registration is charged only at move-in, never on continuous-tenancy renewal. Unresolved allocation or contract evidence is reviewed separately.')+'</p>');
- if(p==='CHOKO')return card(p+' · '+heading('請求候補','Draft billing'),top+batchButton(p)+compactTable([['請求先','Account'],['配賦率','Ratio'],['光熱費','Utilities'],['税込合計','Invoice total'],['税','Tax'],['帳票','Invoice']],reg(d).choko.map((x,i)=>[e(x.name),x.ratio===null?'—':e((100*x.ratio).toFixed(1)+'%'),pending(v.chokoEvidence.length),'—','—',previewButton(p,i)]),reg(d).choko.map(x=>!x.internal))+'<p class="muted">'+t('電力・水道の対象月と配賦を確認後に確定。','Confirm applicable power/water period and allocation.')+'</p>');
+ if(p==='CHOKO')return card(p+' · '+heading('請求候補','Draft billing'),top+batchButton(p)+compactTable([['請求先','Account'],['配賦率','Ratio'],['光熱費','Utilities'],['税込合計','Invoice total'],['税','Tax'],['帳票','Invoice']],(v.chokoAccounts||reg(d).choko).map((x,i)=>[e(x.name),x.ratio===null?'—':e((100*x.ratio).toFixed(1)+'%'),pending(v.chokoEvidence.length),'—','—',previewButton(p,i)]),(v.chokoAccounts||reg(d).choko).map(x=>!x.internal))+'<p class="muted">'+t('電力・水道の対象月と配賦を確認後に確定。','Confirm applicable power/water period and allocation.')+'</p>');
  return card(p+' · '+heading('請求候補','Draft billing'),top+batchButton(p)+compactTable([['請求先','Account'],['前回請求額（参考）','Last billed (reference)'],['請求金額','Current amount'],['税','Tax'],['帳票','Invoice']],v.hikari.map((x,i)=>[e(prep?.profiles?.HIKARI?.recipient||x.key),m(x.latest.gross),m(v.hikariCharge?.gross),m(v.hikariCharge?.tax),previewButton(p,i)]),v.hikari.map(x=>!v.hikariCharge||!!opsInvoiceAnnotation(p,x.key).paymentNotice))+'<button class="secondary" id="ops-hikari-charge">'+t('給与負担金を確認・変更','Confirm / edit payroll contribution')+'</button>');
  }).join('');
  const tax=props.filter(p=>p!=='HIKARI').map(p=>{
@@ -846,8 +857,8 @@ function opsLoad(){
 
  let paymentIntake=null,paymentIntakeBusy=false,paymentIntakeErr=false,paymentApproveBusy=false;
  function loadPaymentIntake(){
-  if(paymentIntakeBusy||opsDeveloper)return;paymentIntakeBusy=true;paymentIntakeErr=false;render();
-  google.script.run.withFailureHandler(()=>{paymentIntakeBusy=false;paymentIntakeErr=true;render()}).withSuccessHandler(v=>{paymentIntakeBusy=false;paymentIntake=opsDeveloper?null:v;render()}).opsPaymentIntakeRows();
+  if(paymentIntakeBusy||opsDeveloper)return;paymentIntakeBusy=true;paymentIntakeErr=false;render();const done=opsReadWait(t('入金情報を読み込み中','Loading remittances'));
+  google.script.run.withFailureHandler(()=>{done();paymentIntakeBusy=false;paymentIntakeErr=true;render()}).withSuccessHandler(v=>{done();paymentIntakeBusy=false;paymentIntake=opsDeveloper?null:v;render()}).opsPaymentIntakeRows();
  }
  function paymentIntakePanel(){
   if(!selected('BAM'))return '';
@@ -993,13 +1004,17 @@ function opsLoad(){
  if(!['properties','tenants'].includes(state.page)){
  let html='';if(state.page==='settings')html=settings(d);else if(state.page==='mail')html=card(t('メール受領','Email intake'),'<p>'+t('自動取込・OCR・送信は停止。','Automatic intake, OCR and email sending are disabled.')+'</p>');else if(!d?.registry?.enabled)html=card(t('データ接続','Review connection'),'<p>'+e(status())+'</p>'+refresh());else switch(state.page){case 'reports':html=reportMix(d);break;case 'dash':html=dashboard(d);break;case 'utilities':html=utility(d);break;case 'billing':html=billing(d);break;case 'payments':html=payments(d);break;case 'settlements':html=settlements(d);break;case 'documents':html=documents(d);break;case 'close':html=closing();break;}
  view.innerHTML=html;if(history&&['dash','reports'].includes(state.page)){if(state.page==='reports'){history.classList.remove('ops-dashboard-history');view.prepend(history);}else {history.classList.add('ops-dashboard-history');view.append(history);}}}
- if($('ops-refresh'))$('ops-refresh').onclick=()=>{draft=null;draftKey='';opsBillingPrep=null;opsBillingPrepFailed=false;opsLoad()};
+ if($('ops-refresh'))$('ops-refresh').onclick=()=>{draft=null;draftKey='';draftError=false;opsBillingPrep=null;opsBillingPrepFailed=false;opsLoad()};
+ const acceptWorkspace=r=>{draft=r.draft;draftKey=r.month;opsBillingPrep={...r.prep,issuedProperties:r.issuedProperties};};
  const loadBillingPrep=()=>{
-  if(opsBillingPrepBusy)return;const month=state.month;opsBillingPrepBusy=true;opsBillingPrepFailed=false;
-  google.script.run.withSuccessHandler(r=>{opsBillingPrepBusy=false;opsBillingPrep=opsDeveloper?null:r;render()}).withFailureHandler(()=>{opsBillingPrepBusy=false;opsBillingPrepFailed=true;render()}).opsBillingPreparation(month);
+  if(opsBillingPrepBusy||draftBusy||opsDeveloper||state.page!=='billing')return;
+  const month=state.month;opsBillingPrepBusy=true;draftBusy=true;opsBillingPrepFailed=false;draftError=false;render();
+  const done=opsReadWait(t('請求書・入金情報を読み込み中','Loading billing and receipts'));
+  google.script.run.withSuccessHandler(r=>{done();opsBillingPrepBusy=false;draftBusy=false;if(!opsDeveloper&&state.month===month)acceptWorkspace(r);render()}).withFailureHandler(()=>{done();opsBillingPrepBusy=false;draftBusy=false;opsBillingPrepFailed=true;draftError=true;render()}).opsBillingWorkspace(month);
  };
- if(state.page==='billing'&&!opsDeveloper&&d?.registry?.enabled&&opsBillingPrep?.month!==state.month&&!opsBillingPrepBusy&&!opsBillingPrepFailed)setTimeout(loadBillingPrep,0);
+ if(state.page==='billing'&&!opsDeveloper&&d?.registry?.enabled&&(opsBillingPrep?.month!==state.month||draftKey!==state.month||!draft)&&!opsBillingPrepBusy&&!draftBusy&&!opsBillingPrepFailed&&!draftError)setTimeout(loadBillingPrep,0);
  if($('ops-billing-retry'))$('ops-billing-retry').onclick=loadBillingPrep;
+ if($('ops-draft'))$('ops-draft').onclick=loadBillingPrep;
  for(const b of view.querySelectorAll('[data-ops-annotation-property]'))b.onclick=()=>{
   if(opsBillingPrep?.month!==state.month){alert(t('準備データを読み込んでください','Load invoice preparation data first.'));return}
   const prop=b.dataset.opsAnnotationProperty,account=b.dataset.opsAnnotationAccount,month=state.month,ann=opsInvoiceAnnotation(prop,account),pay=prop==='BAMBOO'?opsBillingPrep.payments.find(x=>x.room===account):null,dlg=$('detail'),content=$('dialog-content');
@@ -1040,9 +1055,10 @@ function opsLoad(){
  for(const b of view.querySelectorAll('[data-ops-invoice-property]'))b.onclick=()=>{
   const p=b.dataset.opsInvoiceProperty,i=b.dataset.opsInvoiceIndex;
   if(state.page!=='billing'||opsDeveloper||!d?.registry?.enabled||!draft||draftKey!==state.month||!pick(p)||invoiceRows(d).some(x=>x.property===p))return;
-  const month=state.month;if(opsBillingPrepBusy)return;opsBillingPrepBusy=true;b.disabled=true;
-  google.script.run.withFailureHandler(err=>{opsBillingPrepBusy=false;b.disabled=false;alert(String(err?.message||'Could not refresh payments'))}).withSuccessHandler(fresh=>{
-  opsBillingPrepBusy=false;b.disabled=false;if(opsDeveloper||state.page!=='billing'||state.month!==month||draftKey!==month||!pick(p))return;opsBillingPrep=fresh;
+  const month=state.month;if(opsBillingPrepBusy||draftBusy||opsBillingPrep?.month!==month)return;
+  if(opsBillingPrepFailed||draftError){alert(t('請求情報を再読込してください。','Refresh billing information before previewing.'));return;}
+  if(opsBillingPrep.issuedProperties?.includes(p)){alert(t('発行済み請求書です。再読込してください。','An issued invoice exists. Refresh the page.'));return;}
+  // Preview the already loaded workspace immediately; printing always refreshes from the database.
   const models=opsDraftInvoiceModels(d,draft,p), chosen=i==='batch'?models.filter(x=>p==='CHOKO'||!x.internal):[models[Number(i)]].filter(Boolean);
   if(!chosen.length)return;
   if(opsBillingPrep?.month!==state.month){alert(t('入金・備考データを読込後に確認してください','Wait for receipt and remark data before previewing.'));return;}
@@ -1050,15 +1066,14 @@ function opsLoad(){
   const heading='<p class="muted">'+t('確認用帳票のみ。発行不可。CHOKOの社内配賦も含みます。','Draft review only; not for issuance. CHOKO includes the internal charge.')+'</p>'+(unresolved.length?'<p class="badge warn">'+t('前回差額の確認が必要（確認済入金から仮反映）：','Prior balance review needed (preset if verified): ')+unresolved.map(x=>esc(x.unit||x.name)).join(', ')+' · '+t('月次請求の備考・差額から確認してください。','Use Remarks / adjustment in Monthly billing.')+'</p>':'');
   // Recheck Bamboo's processing date and receipts at printing, without silently printing a changed draft.
   const printChecked=(checked,button)=>{
-   if(p!=='BAMBOO'){$('print-area').innerHTML=checked.map(opsDraftInvoiceMarkup).join('');window.print();return;}
-   button.disabled=true;const dlg=$('detail'),before=checked.map(opsDraftInvoiceMarkup).join('');
-   google.script.run.withFailureHandler(err=>{button.disabled=false;alert(String(err?.message||'Could not refresh payments'))}).withSuccessHandler(latest=>{
-    button.disabled=false;if(!button.isConnected||!dlg.open||state.page!=='billing'||state.month!==month||draftKey!==month||opsDeveloper||!pick(p))return;
-    opsBillingPrep=latest;const updated=opsDraftInvoiceModels(d,draft,p);
+   button.disabled=true;const dlg=$('detail'),before=checked.map(opsDraftInvoiceMarkup).join(''),done=opsReadWait(t('印刷前の請求内容を確認中','Checking latest invoice details before printing'));
+   google.script.run.withFailureHandler(err=>{done();button.disabled=false;alert(String(err?.message||'Could not refresh invoice details'))}).withSuccessHandler(latest=>{
+    done();button.disabled=false;if(!button.isConnected||!dlg.open||state.page!=='billing'||state.month!==month||draftKey!==month||opsDeveloper||!pick(p))return;
+    acceptWorkspace(latest);if(latest.issuedProperties.includes(p)){dlg.close();alert(t('発行済み請求書が見つかりました。','An issued invoice was found. Printing this draft is blocked.'));return;}const updated=opsDraftInvoiceModels(d,draft,p);
     const selected=checked.map(x=>updated.find(y=>y.account===x.account)).filter(Boolean),after=selected.map(opsDraftInvoiceMarkup).join('');
     if(selected.length!==checked.length||after!==before){dlg.close();alert(t('入金確認日または請求内容が更新されました。再度プレビューしてから印刷してください。','The payment confirmation date or invoice details changed. Reopen the preview and review before printing.'));return;}
     $('print-area').innerHTML=after;window.print();
-   }).opsBillingPreparation(month);
+   }).opsBillingWorkspace(month);
   };
   if(i==='batch'){
    // Choose individual draft pages before printing, without financial side effects.
@@ -1068,15 +1083,14 @@ function opsLoad(){
   }else {$('print-area').innerHTML='';$('dialog-content').innerHTML=heading+'<div class="actions"><button type="button" id="ops-print-single" class="primary">'+t('印刷 / PDF保存','Print / Save PDF')+'</button></div><div class="invoice-preview">'+chosen.map(opsDraftInvoiceMarkup).join('')+'</div>';$('ops-print-single').onclick=()=>printChecked(chosen,$('ops-print-single'));if(!$('detail').open)$('detail').showModal();}
   $('detail').classList.add('ops-invoice-dialog');$('detail').addEventListener('close',()=>$('detail').classList.remove('ops-invoice-dialog'),{once:true});
   $('detail').addEventListener('close',()=>{$('print-area').innerHTML='';$('dialog-content').innerHTML='';render();},{once:true});
-  }).opsBillingPreparation(month);
  };
  if($('ops-mix-month'))$('ops-mix-month').onchange=ev=>{if(ev.target.value){mixMonth=ev.target.value;render()}};
  if($('ops-mix-property'))$('ops-mix-property').onchange=ev=>{mixProperty=ev.target.value;render()};
  if($('ops-intake-refresh'))$('ops-intake-refresh').onclick=loadIntake;
  const loadGroupPay=()=>{
   if(opsGroupPayBusy||state.page!=='payments'||opsDeveloper)return;
-  const month=state.month;opsGroupPayBusy=true;opsGroupPayFailed=false;
-  google.script.run.withSuccessHandler(r=>{opsGroupPayBusy=false;opsGroupPay=opsDeveloper?null:r;render()}).withFailureHandler(()=>{opsGroupPayBusy=false;opsGroupPayFailed=true;render()}).opsGroupPaymentRows(month);
+  const month=state.month;opsGroupPayBusy=true;opsGroupPayFailed=false;const done=opsReadWait(t('グループ会社入金確認を読み込み中','Loading group-company receipts'));
+  google.script.run.withSuccessHandler(r=>{done();opsGroupPayBusy=false;opsGroupPay=opsDeveloper?null:r;render()}).withFailureHandler(()=>{done();opsGroupPayBusy=false;opsGroupPayFailed=true;render()}).opsGroupPaymentRows(month);
  };
  if(state.page==='payments'&&!opsDeveloper&&d?.registry?.enabled&&(pick('CHOKO')||pick('HIKARI'))&&opsGroupPay?.month!==state.month&&!opsGroupPayBusy&&!opsGroupPayFailed)setTimeout(loadGroupPay,0);
  if($('ops-group-pay-refresh'))$('ops-group-pay-refresh').onclick=loadGroupPay;
@@ -1128,8 +1142,6 @@ function opsLoad(){
   const requested=draftKey;draftBusy=true;b.disabled=true;
   google.script.run.withSuccessHandler(v=>{draftBusy=false;if(state.month===requested){draft=v;draftKey=requested;}render()}).withFailureHandler(err=>{draftBusy=false;b.disabled=false;alert(t('確認不可：','Confirmation failed: ')+String(err?.message||''));render()}).opsBillingApproveUtilityLiability(room,requested);
  };
- if($('ops-draft'))$('ops-draft').onclick=()=>{if(draftBusy)return;draftBusy=true;draftError=false;draft=null;draftKey=state.month;render();const fail=()=>{draftBusy=false;draftError=true;render()};if(typeof google==='undefined'||!google.script?.run){fail();return}google.script.run.withSuccessHandler(x=>{draftBusy=false;draft=opsDeveloper?null:x;render()}).withFailureHandler(fail).opsBillingDraftPreview(draftKey)};
- if(state.page==='billing'&&$('ops-draft')&&!draftBusy&&draftKey!==state.month){const requested=state.month;setTimeout(()=>{if(state.page==='billing'&&state.month===requested&&$('ops-draft')&&!draftBusy&&draftKey!==requested)$('ops-draft').click()},0)}
  if(!opsReviewAttempted){opsReviewAttempted=true;setTimeout(()=>{if(!opsDeveloper)opsLoad()},0)}
  };render();
 })();
