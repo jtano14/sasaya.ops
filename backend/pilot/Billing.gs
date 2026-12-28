@@ -90,7 +90,7 @@ function opsBillingAnnotations_(d,month,props){
  return Object.fromEntries(Object.entries(groups).map(([p,rows])=>[p,rows.map(r=>{
   const raw=props.getProperty(opsBillingAnnotationKey_(month,p,r.account)),stored=raw?JSON.parse(raw):null;
   const valid=stored&&stored.identity===r.identity;
-  return {...r,remark:valid?String(stored.remark||''):'',approved:valid?stored.approved||null:null,identityChanged:!!stored&&!valid};
+  return {...r,remark:valid?String(stored.remark||''):'',approved:valid?stored.approved||null:null,deferred:valid?stored.deferred||null:null,identityChanged:!!stored&&!valid};
  })]));
 }
 function opsBillingPreparation(month){
@@ -101,17 +101,24 @@ function opsBillingPreparation(month){
  const prior=d.invoices.filter(x=>x.property==='BAMBOO'&&x.cycle===previous&&x.classification==='EXTERNAL'&&Number.isSafeInteger(x.gross));
  const payments=prior.map(x=>{
   const matching=saved.filter(r=>r.invoiceKey===x.testKey),received=matching.reduce((s,r)=>s+r.amount,0),difference=x.gross-received;
-  const room=d.registry.rooms.find(r=>r.room===x.account&&r.count>0),annotation=annotations.BAMBOO.find(r=>r.account===x.account),approval=annotation?.approved;
+  const room=d.registry.rooms.find(r=>r.room===x.account&&r.count>0),annotation=annotations.BAMBOO.find(r=>r.account===x.account),approval=annotation?.approved,deferral=annotation?.deferred;
   // A room number alone does not establish who owes an earlier invoice.
   const eligible=!!(room&&room.moveIn&&x.date&&room.moveIn<=x.date&&matching.length&&Number.isSafeInteger(received)&&received>=0&&difference!==0&&prior.filter(r=>r.account===x.account).length===1);
-  const applied=!!(eligible&&approval&&approval.invoiceKey===x.testKey&&approval.billed===x.gross&&approval.received===received&&approval.difference===difference);
-  return {room:x.account,cycle:x.cycle,rentPeriod,invoiceKey:x.testKey,billed:x.gross,received,receiptCount:matching.length,difference,eligible,applied,stale:!!approval&&!applied};
+  const decisionMatches=decision=>!!(eligible&&decision&&decision.invoiceKey===x.testKey&&decision.billed===x.gross&&decision.received===received&&decision.difference===difference);
+  const applied=decisionMatches(approval),deferred=decisionMatches(deferral);
+  // A verified discrepancy may populate the draft, but is not approved or issued.
+  const proposed=eligible&&!applied&&!deferred&&!annotation?.identityChanged;
+  return {room:x.account,cycle:x.cycle,rentPeriod,invoiceKey:x.testKey,billed:x.gross,received,receiptCount:matching.length,difference,eligible,applied,deferred,proposed,stale:(!!approval&&!applied)||(!!deferral&&!deferred)||!!annotation?.identityChanged};
  });
  for(const p of Object.keys(annotations))for(const a of annotations[p]){
   // An old decision is retained but never silently re-applied after a receipt or resident changes.
-  const payment=p==='BAMBOO'?payments.find(x=>x.room===a.account&&x.applied):null;
-  a.adjustment=payment?payment.difference:0;a.adjustmentPeriod=payment?payment.rentPeriod:null;
-  a.stale=!!a.identityChanged||!!a.approved&&!payment;
+  const payment=p==='BAMBOO'?payments.find(x=>x.room===a.account):null;
+  a.adjustment=payment?.applied?payment.difference:0;
+  a.proposedAdjustment=payment?.proposed?payment.difference:0;
+  a.adjustmentPeriod=payment&&(payment.applied||payment.proposed)?payment.rentPeriod:null;
+  a.stale=!!a.identityChanged||!!payment?.stale||!!(a.approved||a.deferred)&&!payment;
+  a.requiresReview=!!(a.stale||payment?.proposed||payment?.deferred||payment?.eligible&&!payment.applied);
+  a.deferred=!!payment?.deferred;
   delete a.approved;delete a.identity;delete a.identityChanged;
  }
  return {month,previous,payments,annotations,profiles:Object.fromEntries(Object.keys(plan).map(p=>[p,opsBillingProfile_(p)]))};
@@ -125,14 +132,14 @@ function opsSaveBillingAnnotation(month,property,account,entry){
   if(!d.registry.enabled||d.invoices.some(x=>x.property===property&&x.cycle===month))throw new Error('Issued or unavailable invoice cannot be edited.');
   const a=opsBillingAnnotations_(d,month,props)[property].find(r=>r.account===String(account));
   if(!a)throw new Error('Invoice account not found.');
-  let approved=null;
-  if(entry.apply===true){
-   if(property!=='BAMBOO'||entry.confirmed!==true)throw new Error('Confirm previous invoice and same resident before carry-forward.');
+  let approved=null,deferred=null;
+  if(entry.apply===true||entry.defer===true){
+   if(property!=='BAMBOO'||entry.apply===true&&entry.confirmed!==true||entry.apply===true&&entry.defer===true)throw new Error('Confirm previous invoice and same resident before carry-forward.');
    const pay=opsBillingPreparation(month).payments.find(x=>x.room===String(account)&&x.eligible&&x.invoiceKey===entry.invoiceKey&&x.billed===entry.billed&&x.received===entry.received&&x.difference===entry.difference);
    if(!pay)throw new Error('Receipt or liability changed. Refresh and review the difference again.');
-   approved={invoiceKey:pay.invoiceKey,billed:pay.billed,received:pay.received,difference:pay.difference,confirmedAt:new Date().toISOString()};
+   const decision={invoiceKey:pay.invoiceKey,billed:pay.billed,received:pay.received,difference:pay.difference,confirmedAt:new Date().toISOString()};if(entry.apply===true)approved=decision;else deferred=decision;
   }
-  props.setProperty(opsBillingAnnotationKey_(month,property,account),JSON.stringify({identity:a.identity,remark:entry.remark.trim(),approved}));
+  props.setProperty(opsBillingAnnotationKey_(month,property,account),JSON.stringify({identity:a.identity,remark:entry.remark.trim(),approved,deferred}));
   return opsBillingPreparation(month);
  }finally{lock.releaseLock();}
 }
