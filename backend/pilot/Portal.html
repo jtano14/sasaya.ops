@@ -66,6 +66,37 @@
 .ops-review-invoice .invoice-line-items td{height:5mm;padding:1mm!important}.ops-review-invoice .invoice-bottom{display:grid;grid-template-columns:51% 30%;justify-content:space-between;margin:3mm 0}
 .ops-review-invoice .invoice-notes{min-height:25mm}.ops-review-invoice .invoice-recipient{min-height:15mm}.ops-review-invoice .ops-seal-sample,.ops-real-seal{float:right}.ops-real-seal{width:14mm;height:14mm;object-fit:contain;flex-shrink:0;print-color-adjust:exact;-webkit-print-color-adjust:exact}.ops-issuer-details{display:flex;align-items:flex-start;gap:2mm;justify-content:space-between}.ops-issuer-details>div{min-width:0;flex:1;overflow-wrap:anywhere}.ops-review-invoice .invoice-head{grid-template-columns:51% 44%;gap:5%}.ops-review-invoice .invoice-title{font-size:19pt}
 @media print{@page{size:A4 portrait;margin:10mm}#print-area{padding:0!important}.ops-review-invoice{width:100%;max-width:none;margin:0;padding:0;border:0;break-inside:avoid;page-break-after:always}.ops-review-invoice .invoice-line-items td{height:4.8mm}.ops-review-invoice .invoice-notes{min-height:25mm}.ops-review-invoice .invoice-head{margin-bottom:3mm}.ops-review-invoice:last-child{page-break-after:auto}}
+/* Shared invoice layout based on the supplied issued A4 form. */
+.ops-review-invoice{font-size:10pt;line-height:1.3;padding:6mm;min-width:0}
+.ops-review-invoice .invoice-title{font-size:21pt;letter-spacing:.13em;line-height:1.2;padding:1mm 0;margin-bottom:5mm}
+.ops-review-invoice .invoice-head{grid-template-columns:53% 35%;gap:12%;margin-bottom:6mm}
+.ops-review-invoice .invoice-recipient,.ops-review-invoice.choko .invoice-recipient{min-height:27mm;padding:2mm 0 3mm;font-size:14pt;text-align:left;display:flex;align-items:flex-start}
+.ops-recipient-block{display:grid;grid-template-columns:minmax(0,1fr) 15mm;grid-template-rows:auto auto;width:100%;column-gap:3mm;padding-left:10mm}
+.ops-recipient-block small{grid-column:1;grid-row:1;text-align:center;font-size:9pt}
+.ops-recipient-names{grid-column:1;grid-row:2;text-align:center;line-height:1.35;font-weight:500;overflow-wrap:anywhere}
+.ops-recipient-suffix{grid-column:2;grid-row:2;align-self:start;text-align:center}
+.ops-review-invoice .ops-invoice-intro{margin:1mm 0 0}
+.ops-review-invoice .invoice-total{margin:0 0 3mm}
+.ops-review-invoice .invoice-total strong{font-size:19pt;padding:1mm 2mm;font-weight:500}
+.ops-review-invoice .ops-bank-box{table-layout:fixed;width:100%}
+.ops-review-invoice .ops-bank-box th{background:#111;color:#fff;width:16mm;text-align:center;white-space:nowrap;font-size:9pt;font-weight:400}
+.ops-review-invoice .ops-bank-box td{font-size:9pt;text-align:center!important;line-height:1.4;padding:1mm 2mm}
+.ops-review-invoice .issuer{padding:2mm 0 0;font-size:10pt}
+.ops-issuer-id{display:grid;grid-template-columns:21mm minmax(0,1fr);gap:1mm 2mm;align-items:start;margin-bottom:6mm;font-size:9.5pt}
+.ops-issuer-id span:nth-child(2n){white-space:nowrap;text-align:right}
+.ops-review-invoice .ops-issuer-details{position:relative;display:block;font-size:11pt;line-height:1.35;overflow-wrap:anywhere}
+.ops-review-invoice .ops-issuer-details b{font-size:13pt;font-weight:500}
+.ops-review-invoice .ops-real-seal{position:absolute;right:0;top:0;float:none;width:23mm;height:23mm;pointer-events:none;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.ops-review-invoice .invoice-line-items th,.ops-review-invoice .invoice-line-items td{font-size:9pt;line-height:1.2}
+.ops-review-invoice .invoice-line-items th:nth-child(1){width:13%}.ops-review-invoice .invoice-line-items th:nth-child(2){width:40%}.ops-review-invoice .invoice-line-items th:nth-child(3){width:7%}.ops-review-invoice .invoice-line-items th:nth-child(4){width:6%}.ops-review-invoice .invoice-line-items th:nth-child(5){width:14%}.ops-review-invoice .invoice-line-items th:nth-child(6){width:6%}.ops-review-invoice .invoice-line-items th:nth-child(7){width:14%}
+.ops-review-invoice .invoice-line-items td{height:4.6mm;padding:.5mm .8mm!important}
+.ops-review-invoice .invoice-bottom{grid-template-columns:50% 29%;margin:3mm 0 4mm;align-items:start}
+.ops-review-invoice .invoice-bottom td,.ops-review-invoice .invoice-bottom th{font-size:8.5pt;height:4mm;padding:.5mm 1mm}
+.ops-review-invoice .ops-invoice-totals th{text-align:center;background:#111;color:white;font-weight:400;width:45%}
+.ops-review-invoice .invoice-notes{min-height:32mm;white-space:pre-wrap;overflow-wrap:anywhere;font-size:10pt;padding:2mm}
+.ops-review-invoice.choko .invoice-notes{min-height:14mm}
+.ops-invoice-review-footer{font-size:7pt;color:#666;text-align:right;margin-top:1mm}
+@media print{.ops-review-invoice{padding:4mm 0 0;min-height:0;width:100%;max-width:none;margin:0;min-width:0}.ops-review-invoice .invoice-head{margin-bottom:6mm}.ops-review-invoice .invoice-line-items td{height:4.6mm;padding:.5mm .8mm!important}.ops-review-invoice .invoice-notes{min-height:32mm}.ops-review-invoice.choko .invoice-notes{min-height:14mm}.ops-review-invoice.choko .invoice-head{margin-bottom:3mm}.ops-review-invoice.choko h4{margin:3mm 0 1mm}.ops-review-invoice.choko .blackbar:not(.invoice-title){margin-top:1mm}.ops-review-invoice.choko th,.ops-review-invoice.choko td{height:3.5mm;font-size:8.5pt}}
  
 .ops-remittance-table input.ops-pay-attention,.ops-remittance-table select.ops-pay-attention{background:#fff3c8!important;border-color:#d49d36!important;color:#50380a}
 .ops-remittance-table tr.ops-pay-repeat td{background:#eef1ef}.ops-remittance-table tr.ops-pay-repeat input,.ops-remittance-table tr.ops-pay-repeat select{background:#e5eae7;color:#52615a}
@@ -591,21 +622,23 @@ let opsBillingPrep=null,opsBillingPrepBusy=false,opsBillingPrepFailed=false;
 function opsDraftBambooTotal(x,v){
  return [x.rent,x.management,x.utility,x.utilityTax].every(Number.isSafeInteger)?x.rent+x.management+x.utility:null;
 }
+function opsInvoiceAnnotation(property,account){return opsBillingPrep?.month===state.month?opsBillingPrep.annotations?.[property]?.find(x=>x.account===String(account))||{}:{}}
+function opsBambooNetDue(x,v){const base=opsDraftBambooTotal(x,v),adj=opsInvoiceAnnotation('BAMBOO',x.room).adjustment||0;return Number.isSafeInteger(base)&&base+adj>=0?base+adj:null}
 function opsDraftInvoiceModels(d,v,p){
  if(!v||!v.plan?.[p])return [];
  const plan=v.plan[p],profile=opsBillingPrep?.month===state.month?opsBillingPrep.profiles?.[p]:null;
  if(p==='BAMBOO')return (v.bamboo||[]).map(x=>({
-  property:p,unit:x.room,name:(x.names||[]).join(' / '),issue:plan.issue,dueMonth:plan.dueMonth,profile,
+  property:p,account:x.room,unit:x.room,name:(x.names||[]).join(' / '),annotation:opsInvoiceAnnotation(p,x.room),issue:plan.issue,dueMonth:plan.dueMonth,profile,
   lines:[['家賃',plan.rent,x.rent],['共益費',plan.rent,x.management],['電気代',plan.utility,x.utility]],
   total:opsDraftBambooTotal(x,v),tax:x.utilityTax,internal:false,
   notes:['登録料は入居時のみ。継続入居・更新時は再請求なし。',...(!Number.isSafeInteger(x.utility)?['光熱費未確定。表示小計は請求確定額ではありません。']:['光熱費配賦・税額は要確認。']),...(x.renewalPending?['契約更新未確認。継続入居を前提とした試算。']:[]),...(x.occupancyReview?['入居履歴・負担者の照合が必要。']:[]),...(x.advanceReview?['前払金・対象月の照合が必要。']:[])]
  }));
  if(p==='CHOKO')return (d.registry.choko||[]).map(x=>({
-  property:p,unit:x.label,name:x.name,issue:plan.issue,dueMonth:plan.dueMonth,profile,evidence:v.chokoEvidence||[],accounts:d.registry.choko||[],lines:[['電気料金',plan.utility,null],['水道料金',plan.utility,null]],total:null,tax:null,internal:x.internal===true,
+  property:p,account:x.key,unit:x.label,name:x.name,annotation:opsInvoiceAnnotation(p,x.key),issue:plan.issue,dueMonth:plan.dueMonth,profile,evidence:v.chokoEvidence||[],accounts:d.registry.choko||[],lines:[['電気料金',plan.utility,null],['水道料金',plan.utility,null]],total:null,tax:null,internal:x.internal===true,
   notes:['供給会社の請求・対象期間・配賦率・水道請求有無を確認後に確定。',...(x.internal?['社内配賦（外部請求対象外）。']:[])]
  }));
  if(p==='HIKARI')return (v.hikari||[]).map(x=>({
-  property:p,unit:'',name:profile?.recipient||x.key,issue:plan.issue,dueMonth:plan.dueMonth,profile,lines:[['出向従業員給与負担金',v.hikariCharge?.serviceMonth||plan.rent,v.hikariCharge?.gross??null]],total:v.hikariCharge?.gross??null,tax:v.hikariCharge?.tax??null,taxType:v.hikariCharge?.taxType||null,internal:false,
+  property:p,account:x.key,unit:'',name:profile?.recipient||x.key,annotation:opsInvoiceAnnotation(p,x.key),issue:plan.issue,dueMonth:plan.dueMonth,profile,lines:[['出向従業員給与負担金',v.hikariCharge?.serviceMonth||plan.rent,v.hikariCharge?.gross??null]],total:v.hikariCharge?.gross??null,tax:v.hikariCharge?.tax??null,taxType:v.hikariCharge?.taxType||null,internal:false,
   notes:v.hikariCharge?[]:['当月契約条件・請求区分・金額は未確認。','前回請求額（参考・今回請求額ではない）：'+yen(x.latest?.gross)]
  }));
  return [];
@@ -614,6 +647,7 @@ function opsDraftInvoiceMarkup(x){
  const money=n=>Number.isSafeInteger(n)?yen(n):'未確定';
  const profile=x.profile,br=s=>esc(s||'').replace(/\n/g,'<br>'), due=profile?(profile.dueRule==='MONTH_END'?String(x.dueMonth||x.issue.slice(0,7)).slice(5)+'月末日':String(x.dueMonth||x.issue.slice(0,7)).slice(5)+'月'+profile.dueRule+'日'):'確認待ち';
  const known=Number.isSafeInteger(x.total)&&Number.isSafeInteger(x.tax)&&x.lines.every(l=>Number.isSafeInteger(l[2]));
+ const adj=Number.isSafeInteger(x.annotation?.adjustment)?x.annotation.adjustment:0,dueTotal=known&&x.total+adj>=0?x.total+adj:null;
  const bamboo=x.property==='BAMBOO',choko=x.property==='CHOKO',propName=bamboo?'バンブーカーサ':choko?'長光ビル':'HIKARI';
  const periodLabel=p=>p&&/^\d{4}-\d{2}$/.test(p)?p.slice(0,4)+'年'+Number(p.slice(5))+'月分':'対象期間未確認';
  const dateLabel=/^\d{4}-\d{2}-\d{2}$/.test(x.issue||'')?new Date(x.issue+'T00:00:00Z').toLocaleDateString('ja-JP-u-ca-japanese',{timeZone:'Asia/Tokyo',year:'numeric',month:'long',day:'numeric'}):'未確定';
@@ -624,23 +658,27 @@ function opsDraftInvoiceMarkup(x){
   const net=Number.isSafeInteger(amount)?taxable?(Number.isSafeInteger(x.tax)&&!choko?amount-x.tax:null):classified?amount:null:null;
   return [i?'':esc(x.issue),esc(label+(bamboo?'・'+propName:'')+'（'+periodLabel(period)+'）'),taxable?'※':'',1,money(net),taxable?'10%':classified?'—':'未確定',money(amount)];
  });
- while(rows.length<(choko?6:16))rows.push(['','','','','','','']);
+ if(adj){const period=x.annotation.adjustmentPeriod,mon=/^\d{4}-\d{2}$/.test(period||'')?Number(period.slice(5))+'月分':'前月分';rows.push(['',esc('家賃 - バンブーカーサー('+mon+' - '+(adj>0?'未収金':'加入金')+')'),'','1',money(adj),'—',money(adj)]);}
+ if(!choko){const spaced=[];for(const row of rows){if(spaced.length)spaced.push(['','','','','','','']);spaced.push(row);}rows.splice(0,rows.length,...spaced);}
+ while(rows.length<(choko?6:19))rows.push(['','','','','','','']);
  const taxable=bamboo?x.lines[2]?.[2]:x.property==='HIKARI'&&known?(x.taxType==='TAXABLE_10'?x.total:0):null,non=bamboo&&x.lines.slice(0,2).every(l=>Number.isSafeInteger(l[2]))?x.lines[0][2]+x.lines[1][2]:x.property==='HIKARI'&&known?(x.taxType==='NON_TAXABLE'?x.total:0):null;
  const taxNet=Number.isSafeInteger(taxable)&&Number.isSafeInteger(x.tax)?taxable-x.tax:null;
  const summary=table(['税率区分','消費税','金額（税抜）','金額（税込）'],[['10%対象',money(x.tax),money(taxNet),money(taxable)],['8%対象','—','—','—'],['非課税・対象外','—',money(non),money(non)]]);
- const totals=table(['','金額（円）'],[['小計',money(known?x.total-x.tax:null)],['消費税',money(x.tax)],['合計',money(known?x.total:null)]]);
+ const totals='<table class="ops-invoice-totals"><tbody>'+[['小計',money(known?x.total-x.tax:null)],['消費税',money(x.tax)],...(adj?[['前回請求差額',money(adj)]]:[]),['合計',money(dueTotal)]].map(([k,val])=>'<tr><th scope="row">'+esc(k)+'</th><td>'+esc(val)+'</td></tr>').join('')+'</tbody></table>';
  let breakdown='';
  if(choko){
   const ev=x.evidence||[],power=ev.filter(r=>r.type==='POWER_GENERAL'||r.type==='POWER_LOW'),water=ev.filter(r=>r.type==='WATER');
   const evidenceRows=rs=>rs.length?rs.map(r=>[esc(r.type==='POWER_GENERAL'?'従量電灯':r.type==='POWER_LOW'?'低圧電力':'水道'),esc(r.usage+' '+r.unit),money(r.gross),esc(r.start+' ～ '+r.end)]):[['未受領／確認待ち','—','—','—']];
   breakdown='<h4>＝ 光 熱 費 請 求 書 内 訳 ＝</h4><div class="blackbar">電 気 料 金 内 訳</div>'+table(['契種','使用量','請求額（税込）','使用期間'],evidenceRows(power))+'<div class="blackbar">水 道 料 金 内 訳</div>'+table(['契種','使用量','請求額（税込）','使用期間'],evidenceRows(water))+'<div class="blackbar">各 契 約 者 振 り 分 け</div>'+table(['契約者','使用㎡','率','電気料金','水道料金'],(x.accounts||[]).map(r=>[esc(r.name),Number.isFinite(r.area)?esc(r.area):'—',Number.isFinite(r.ratio)?esc((r.ratio*100).toFixed(1)+'%'):'—','未確定','未確定']));
  }
- const name=esc(x.name||'請求先要確認').split(' / ').join('<br>');
- return '<article class="invoice-sheet ops-review-invoice '+(choko?'choko':'')+'"><div class="demo-stamp">確認用・発行不可 / DRAFT – NOT FOR ISSUE</div><div class="blackbar invoice-title">請　求　書</div>'+
- '<div class="invoice-head"><div><div class="invoice-recipient">'+(bamboo&&x.unit?'<small>'+esc(x.unit)+' 号室</small><br>':'')+name+'　御中</div><p>下記の通り、ご請求申し上げます。</p><div class="invoice-total"><div class="blackbar">ご請求金額（税込）</div><strong>'+money(known?x.total:null)+'</strong></div>'+table(['',''],[['振込先',profile?br(profile.bank)+'<br>'+br(profile.payee):'口座情報確認待ち'],['振込期日',esc(due)]])+'</div>'+
- '<div class="issuer"><p>発行日　'+esc(dateLabel)+'<br>登録番号　'+esc(profile?.registration||'確認待ち')+'</p><div class="ops-issuer-details"><div><b>'+esc(profile?.company||'株式会社笹屋')+'</b><br>'+ (profile?br(profile.address)+'<br>TEL '+esc(profile.telephone)+(profile.fax?'<br>FAX '+esc(profile.fax):''):'住所・電話・FAX　確認待ち')+'</div>'+(profile?.seal&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(profile.seal)?'<img class="ops-real-seal" alt="会社印" src="'+esc(profile.seal)+'">':'')+'</div></div></div>'+
+ const names=String(x.name||'請求先要確認').split(' / ').map(n=>'<div>'+esc(n)+'</div>').join('');
+ const bank='<table class="ops-bank-box"><tbody><tr><th scope="row">振込先</th><td>'+(profile?br(profile.bank)+'<br>'+br(profile.payee):'口座情報確認待ち')+'</td></tr><tr><th scope="row">振込期日</th><td>'+esc(due)+'</td></tr></tbody></table>';
+ const seal=profile?.seal&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(profile.seal)?'<img class="ops-real-seal" alt="会社印" src="'+esc(profile.seal)+'">':'';
+ return '<article class="invoice-sheet ops-review-invoice '+(choko?'choko':'')+'"><div class="blackbar invoice-title">請求書</div>'+
+ '<div class="invoice-head"><div><div class="invoice-recipient"><div class="ops-recipient-block">'+(bamboo&&x.unit?'<small>'+esc(x.unit)+' 号室</small>':'')+'<div class="ops-recipient-names">'+names+'</div><span class="ops-recipient-suffix">御中</span></div></div><p class="ops-invoice-intro">下記の通り、ご請求申し上げます。</p><div class="invoice-total"><div class="blackbar">ご請求金額（税込）</div><strong>'+money(dueTotal)+'</strong></div>'+bank+'</div>'+
+ '<div class="issuer"><div class="ops-issuer-id"><span>発行日</span><span>'+esc(dateLabel)+'</span><span>登録番号</span><span>'+esc(profile?.registration||'確認待ち')+'</span></div><div class="ops-issuer-details"><div><b>'+esc(profile?.company||'株式会社笹屋')+'</b><br>'+ (profile?br(profile.address)+'<br>TEL：'+esc(profile.telephone)+(profile.fax?'<br>FAX：'+esc(profile.fax):''):'住所・電話・FAX　確認待ち')+'</div>'+seal+'</div></div></div>'+
  '<div class="invoice-line-items">'+table(['日付','摘要','税区分','数量','単価（税抜）','税率','金額（税込）'],rows)+'</div><div class="invoice-bottom"><div>'+summary+'</div><div>'+totals+'</div></div>'+breakdown+
- '<div class="blackbar">備考</div><div class="invoice-notes">'+x.notes.map(n=>'<p>'+esc(n)+'</p>').join('')+'<p>未承認のため送付・支払依頼には使用できません。</p></div></article>';
+ '<div class="blackbar">備考</div><div class="invoice-notes">'+br(x.annotation?.remark||'')+'</div><div class="ops-invoice-review-footer">確認用・未発行</div></article>';
 }
 function opsLoad(){
  if(opsDeveloper||opsReviewBusy)return;
@@ -758,7 +796,8 @@ function opsLoad(){
   return card(p+' · '+heading('過去請求（原本）','Historical invoices (original)'),'<p class="muted">'+t('発行済み原本の金額。未照合の内訳は「—」。','Original invoice amounts; unverified components shown as —.')+'</p>'+tab([['部屋・請求先','Room/account'],['家賃','Rent'],['共益費','Common fee'],['電気','Electricity'],['水道','Water'],['その他','Other'],['税込合計','Invoice total'],['うち税','Included tax'],['発行日','Issue date'],['区分','Class'],['原本','Original']],rows.map(x=>[invoiceAccount(x),m(x.lines?.rent),m(x.lines?.management),m(x.lines?.power),m(x.lines?.water),m(x.lines?.other),m(x.gross),m(x.lines?.tax??x.tax),e(x.date),e(x.classification),open(x.link)])));
  };
  const future=props.filter(p=>!records.some(x=>x.property===p)), pending=(has)=>has?t('配賦要確認','Allocation pending'):t('未受領','Not received');
- const previewButton=(p,i)=>'<button type="button" class="secondary" data-ops-invoice-property="'+p+'" data-ops-invoice-index="'+i+'">'+t('プレビュー','Preview')+'</button>';
+ const annotationButton=(p,account)=>'<button type="button" class="secondary" data-ops-annotation-property="'+p+'" data-ops-annotation-account="'+e(account)+'">'+t('備考・差額','Remarks / adjustment')+'</button>';
+ const previewButton=(p,i)=>{const x=opsDraftInvoiceModels(d,v,p)[i];return '<div class="actions" style="flex-wrap:wrap"><button type="button" class="secondary" data-ops-invoice-property="'+p+'" data-ops-invoice-index="'+i+'">'+t('プレビュー','Preview')+'</button>'+(x&&!x.internal?annotationButton(p,x.account):'')+'</div>'};
  const batchButton=(p)=>'<div class="actions" style="margin:10px 0"><button type="button" class="primary" data-ops-invoice-property="'+p+'" data-ops-invoice-index="batch" '+(opsDraftInvoiceModels(d,v,p).some(x=>!x.internal)?'':'disabled')+'>'+t('一括プレビュー・印刷','Batch preview / Print')+'</button></div>';
  const profileButton=p=>'<button class="secondary" data-billing-profile="'+p+'">'+t('帳票・振込先設定','Invoice & bank details')+'</button>';
  const prep=opsBillingPrep?.month===cycle?opsBillingPrep:null;
@@ -767,6 +806,7 @@ function opsLoad(){
   const a=props.includes('BAMBOO')&&future.includes('BAMBOO')?v.bamboo:[];
   const complete=a.filter(x=>opsDraftBambooTotal(x,v)!==null).length;
   let html='<div class="actions" style="flex-wrap:wrap"><button class="primary" id="ops-billing-import">'+t('請求書設定を一括取込','Import invoice profiles & seal')+'</button>'+future.map(p=>profileButton(p)+' '+e(p)+' · '+(prep?.profiles?.[p]?t('設定済','Configured'):t('未設定','Not configured'))).join(' ')+'</div>';
+  if(prep)html+='<button class="secondary" id="ops-billing-retry">'+t('入金・備考を再読込','Refresh receipts / remarks')+'</button>';
   if(a.length)html+='<p>'+t('金額計算済','Amounts calculated')+' '+complete+' / '+a.length+' · '+t('発行前に契約・光熱費・前払金を照合','Review contracts, utilities and applicable advance payments before issuance')+'</p>';
   if(opsBillingPrepFailed)html+='<p class="badge warn">'+t('準備データを取得できません','Could not load preparation data')+' <button class="secondary" id="ops-billing-retry">'+t('再読込','Retry')+'</button></p>';
   else if(!prep)html+='<p class="muted">'+t('準備データ確認中…','Checking preparation data…')+'</p>';
@@ -774,13 +814,13 @@ function opsLoad(){
  };
  const remittance=()=>{
   if(!prep||!props.includes('BAMBOO')||!future.includes('BAMBOO')||!prep.payments.length)return '';
-  const rows=prep.payments.map(x=>[e(x.room),m(x.billed),x.receiptCount?m(x.received):'—',x.receiptCount?m(x.difference):'—',x.receiptCount?(x.difference===0?t('一致','Matched'):t('差額要確認','Review difference')):t('入金資料未確認','No verified receipt')]);
-  return card(t('前月入金照合','Prior-cycle remittance review')+' · '+e(prep.previous),'<p class="muted">'+t('承認済入金のみ。差額は次月請求へ自動転記しません。未確認は未払い確定ではありません。','Approved receipts only. Differences are not automatically carried forward. No verified receipt does not prove nonpayment.')+'</p>'+tab([['部屋','Room'],['請求額','Billed'],['確認済入金','Verified receipts'],['差額','Difference'],['状態','Status']],rows));
+  const rows=prep.payments.map(x=>[e(x.room),m(x.billed),x.receiptCount?m(x.received):'—',x.receiptCount?m(x.difference):'—',x.applied?t('次回請求へ反映済','Applied to next invoice'):x.stale?t('再確認が必要','Reconfirmation needed'):x.receiptCount?(x.difference===0?t('一致','Matched'):t('差額要確認','Review difference')):t('入金資料未確認','No verified receipt'),x.eligible?annotationButton('BAMBOO',x.room):'—']);
+  return card(t('前月入金照合','Prior-cycle remittance review')+' · '+e(prep.previous),'<p class="muted">'+t('承認済入金のみ。本人・前月請求を照合して差額を確認すると次回請求へ反映します。入金変更時は再確認が必要です。','Approved receipts only. Confirm the same resident and prior invoice to apply the difference. Changed receipts require reconfirmation. No verified receipt is not proof of nonpayment.')+'</p>'+tab([['部屋','Room'],['請求額','Billed'],['確認済入金','Verified receipts'],['差額','Difference'],['状態','Status'],['操作','Action']],rows));
  };
  const drafts=()=>future.map(p=>{
  if(!v)return '';
  const plan=v.plan[p], top='<p>'+t('発行予定','Issue date')+' '+e(plan.issue)+' · '+t('振込期日月','Due month')+' '+e(plan.dueMonth)+(p==='BAMBOO'?' · '+t('家賃・共益費対象','Rent/common fee period')+' '+e(plan.rent):'')+(p==='HIKARI'?' · '+t('給与負担対象','Payroll contribution period')+' '+e(v.hikariCharge?.serviceMonth||plan.rent):' · '+t('光熱費対象','Utility month')+' '+e(plan.utility))+'</p>';
- if(p==='BAMBOO')return card(p+' · '+heading('請求候補','Draft billing'),top+batchButton(p)+tab([['部屋','Room'],['入居者','Resident Name'],['家賃','Rent'],['共益費','Common fee'],['光熱費','Utilities'],['合計','Total'],['入税10%','Included tax'],['帳票','Invoice']],v.bamboo.map((x,i)=>[e(x.room),opsNameLines(x),m(x.rent),m(x.management),Number.isSafeInteger(x.utility)?m(x.utility)+' · '+x.utilityDays+' '+t('日','days'):pending(v.bambooEvidence.length)+(x.utilityApprovalAvailable?'<div><button class="secondary" data-utility-liability="'+esc(x.room)+'">'+t('現入居者負担を確認','Confirm utility liability')+'</button></div>':''),opsDraftBambooTotal(x,v)!==null?m(opsDraftBambooTotal(x,v))+' *':'—',m(x.utilityTax),previewButton(p,i)]))+'<p class="muted">'+t('* 暫定金額。登録料は入居時のみ、継続入居・更新時は再請求なし。未確定の光熱費・契約情報は別途確認。','* Provisional total. Registration is charged only at move-in, never on continuous-tenancy renewal. Unresolved allocation or contract evidence is reviewed separately.')+'</p>');
+ if(p==='BAMBOO')return card(p+' · '+heading('請求候補','Draft billing'),top+batchButton(p)+tab([['部屋','Room'],['入居者','Resident Name'],['家賃','Rent'],['共益費','Common fee'],['光熱費','Utilities'],['前回差額','Prior balance'],['合計','Total'],['入税10%','Included tax'],['帳票','Invoice']],v.bamboo.map((x,i)=>[e(x.room),opsNameLines(x),m(x.rent),m(x.management),Number.isSafeInteger(x.utility)?m(x.utility)+' · '+x.utilityDays+' '+t('日','days'):pending(v.bambooEvidence.length)+(x.utilityApprovalAvailable?'<div><button class="secondary" data-utility-liability="'+esc(x.room)+'">'+t('現入居者負担を確認','Confirm utility liability')+'</button></div>':''),opsInvoiceAnnotation(p,x.room).stale?t('再確認','Review again'):opsInvoiceAnnotation(p,x.room).adjustment?m(opsInvoiceAnnotation(p,x.room).adjustment):'—',opsBambooNetDue(x,v)!==null?m(opsBambooNetDue(x,v))+' *':'—',m(x.utilityTax),previewButton(p,i)]))+'<p class="muted">'+t('* 暫定金額。登録料は入居時のみ、継続入居・更新時は再請求なし。未確定の光熱費・契約情報は別途確認。','* Provisional total. Registration is charged only at move-in, never on continuous-tenancy renewal. Unresolved allocation or contract evidence is reviewed separately.')+'</p>');
  if(p==='CHOKO')return card(p+' · '+heading('請求候補','Draft billing'),top+batchButton(p)+tab([['請求先','Account'],['配賦率','Ratio'],['光熱費','Utilities'],['税込合計','Invoice total'],['税','Tax'],['帳票','Invoice']],reg(d).choko.map((x,i)=>[e(x.name),x.ratio===null?'—':e((100*x.ratio).toFixed(1)+'%'),pending(v.chokoEvidence.length),'—','—',previewButton(p,i)]))+'<p class="muted">'+t('電力・水道の対象月と配賦を確認後に確定。','Confirm applicable power/water period and allocation.')+'</p>');
  return card(p+' · '+heading('請求候補','Draft billing'),top+batchButton(p)+tab([['請求先','Account'],['前回請求額（参考）','Last billed (reference)'],['請求金額','Current amount'],['税','Tax'],['帳票','Invoice']],v.hikari.map((x,i)=>[e(prep?.profiles?.HIKARI?.recipient||x.key),m(x.latest.gross),m(v.hikariCharge?.gross),m(v.hikariCharge?.tax),previewButton(p,i)]))+'<button class="secondary" id="ops-hikari-charge">'+t('給与負担金を確認・変更','Confirm / edit payroll contribution')+'</button>');
  }).join('');
@@ -898,7 +938,7 @@ function opsLoad(){
    if(!confirmed||!month.value||!rows.length||checked.some(z=>!z.ready)){alert(t('全行を入力・照合してください。','Complete and verify every row.'));return;}
    if(!confirm(t('新規入金のみ保存し、承認済重複は除外しますか？','Approve new receipts only and exclude previously approved repeats?')))return;
    paymentApproveBusy=true;approve.disabled=true;
-   google.script.run.withFailureHandler(err=>{paymentApproveBusy=false;updateTotal();alert(t('承認不可。','Approval failed. ')+String(err?.message||''))}).withSuccessHandler(result=>{paymentApproveBusy=false;if(dlg.open&&content.contains(approve))dlg.close();paymentIntake=null;loadPaymentIntake();alert(t('新規承認：','Newly approved: ')+result.count+' · '+t('重複除外：','Previously approved: ')+(result.skipped||0))}).opsApprovePaymentIntake(key,{confirmed,month:month.value,rows});
+   google.script.run.withFailureHandler(err=>{paymentApproveBusy=false;updateTotal();alert(t('承認不可。','Approval failed. ')+String(err?.message||''))}).withSuccessHandler(result=>{paymentApproveBusy=false;if(dlg.open&&content.contains(approve))dlg.close();paymentIntake=null;opsBillingPrep=null;opsBillingPrepFailed=false;loadPaymentIntake();alert(t('新規承認：','Newly approved: ')+result.count+' · '+t('重複除外：','Previously approved: ')+(result.skipped||0))}).opsApprovePaymentIntake(key,{confirmed,month:month.value,rows});
   };
  }
  function payments(d){return paymentIntakePanel()+paymentEvidencePanel(d)+card(t('銀行照合（手動テスト）','Bank reconciliation (manual test)')+' · '+state.month,'<details><summary>'+t('手動テストを開く','Open manual test controls')+'</summary><p>'+t('テスト保存のみ。請求額を初期表示し、確認ボタンで記録します。差額（請求－受取）は翌月候補。','Test confirmations only; billed amounts are prefilled, not confirmed until you select Confirm. Billed less received is the next-cycle adjustment candidate.')+'</p>'+
@@ -940,6 +980,18 @@ function opsLoad(){
  };
  if(state.page==='billing'&&!opsDeveloper&&d?.registry?.enabled&&opsBillingPrep?.month!==state.month&&!opsBillingPrepBusy&&!opsBillingPrepFailed)setTimeout(loadBillingPrep,0);
  if($('ops-billing-retry'))$('ops-billing-retry').onclick=loadBillingPrep;
+ for(const b of view.querySelectorAll('[data-ops-annotation-property]'))b.onclick=()=>{
+  if(opsBillingPrep?.month!==state.month){alert(t('準備データを読み込んでください','Load invoice preparation data first.'));return}
+  const prop=b.dataset.opsAnnotationProperty,account=b.dataset.opsAnnotationAccount,month=state.month,ann=opsInvoiceAnnotation(prop,account),pay=prop==='BAMBOO'?opsBillingPrep.payments.find(x=>x.room===account):null,dlg=$('detail'),content=$('dialog-content');
+  const info=pay?'<p>'+t('前回請求','Previous invoice')+' '+e(pay.cycle)+' · '+m(pay.billed)+'<br>'+t('承認済入金','Verified receipts')+' '+(pay.receiptCount?m(pay.received):'—')+'<br>'+t('差額','Difference')+' '+(pay.receiptCount?m(pay.difference):'—')+'</p>':'';
+  content.innerHTML='<h3>'+t('請求書備考・前回差額','Invoice remarks / prior balance')+' · '+e(prop)+' '+e(account)+'</h3><label>'+t('備考（請求書に印字）','Remarks (printed on invoice)')+'<textarea id="ops-invoice-remark" rows="5" maxlength="300">'+e(ann.remark||'')+'</textarea></label><p class="muted">'+t('空欄の場合は備考欄も空欄です。','Leave blank for an empty remarks box.')+'</p>'+info+(pay?.eligible?'<p><label><input type="checkbox" id="ops-carry-apply" '+(pay.applied?'checked':'')+'> '+t('同じ入居者・前回請求の差額を今回の請求へ反映する','Apply the verified prior balance to this invoice for the same resident')+' · '+m(pay.difference)+'</label></p><p class="muted">'+t('過不足分は前回の請求差額として扱い、今月の消費税を再計算しません。','This settles the prior invoice balance, not a new taxable charge.')+'</p>':pay&&pay.difference!==0?'<p class="badge warn">'+t('本人または入金資料に未確認事項があります。','Liability or receipt evidence is unresolved.')+'</p>':'')+(ann.stale?'<p class="badge warn">'+t('前回の承認後に情報が変更されました。再確認してください。','Prior approval changed; review the current evidence again.')+'</p>':'')+'<button class="primary" id="ops-annotation-save">'+t('保存','Save')+'</button>';
+  $('ops-annotation-save').onclick=()=>{const btn=$('ops-annotation-save'),apply=$('ops-carry-apply')?.checked===true,remark=$('ops-invoice-remark').value;
+   if(remark.split(/\r?\n/).length>5){alert(t('備考は5行以内','Remarks must be at most five lines'));return}
+   if(apply&&!confirm(t('同一入居者、前回請求の差額および追加入金がないことを確認しましたか？','Confirm the same resident, prior invoice balance and no additional receipt?')))return;
+   btn.disabled=true;google.script.run.withSuccessHandler(v=>{opsBillingPrep=v;if(dlg.open)dlg.close();render()}).withFailureHandler(err=>{btn.disabled=false;alert(String(err?.message||'Could not save'))}).opsSaveBillingAnnotation(month,prop,account,{remark,apply,confirmed:apply,invoiceKey:pay?.invoiceKey,billed:pay?.billed,received:pay?.received,difference:pay?.difference});
+  };
+  if(!dlg.open)dlg.showModal();
+ };
  if($('ops-billing-import'))$('ops-billing-import').onclick=()=>{
   const dlg=$('detail'),content=$('dialog-content');let bundle=null;
   content.innerHTML='<h3>'+t('請求書設定・会社印の一括取込','Import invoice profiles & seal')+'</h3><p>'+t('専用JSONを選択し、3物件の振込先・会社情報・印影・給与負担金を確認してください。','Select the private JSON. Verify all three bank/issuer profiles, seal and Hikari charge before saving.')+'</p><input id="billing-import-file" type="file" accept=".json,application/json"><div id="billing-import-summary"></div><p><label><input id="billing-import-confirm" type="checkbox"> '+t('既存の3物件設定を上書きし、記載の給与負担金の金額・税区分を確認します。','I confirm the three profile replacements and the listed Hikari amount and tax classification.')+'</label></p><button id="billing-import-apply" class="primary" disabled>'+t('確認・取込','Confirm & import')+'</button>';
@@ -970,13 +1022,15 @@ function opsLoad(){
   if(state.page!=='billing'||opsDeveloper||!d?.registry?.enabled||!draft||draftKey!==state.month||!pick(p)||invoiceRows(d).some(x=>x.property===p))return;
   const models=opsDraftInvoiceModels(d,draft,p), chosen=i==='batch'?models.filter(x=>!x.internal):[models[Number(i)]].filter(Boolean);
   if(!chosen.length)return;
-  const heading='<p class="muted">'+t('確認用帳票のみ。発行不可。社内配賦は一括印刷から除外。','Draft review only; not for issuance. Internal allocations excluded from batch printing.')+'</p>';
+  if(opsBillingPrep?.month!==state.month){alert(t('入金・備考データを読込後に確認してください','Wait for receipt and remark data before previewing.'));return;}
+  const unresolved=chosen.filter(x=>x.annotation?.stale||x.property==='BAMBOO'&&opsBillingPrep.payments.some(y=>y.room===x.account&&y.eligible&&!y.applied));
+  const heading='<p class="muted">'+t('確認用帳票のみ。発行不可。社内配賦は一括印刷から除外。','Draft review only; not for issuance. Internal allocations excluded from batch printing.')+'</p>'+(unresolved.length?'<p class="badge warn">'+t('前回差額の確認が必要：','Prior balance review needed: ')+unresolved.map(x=>esc(x.unit||x.name)).join(', ')+' · '+t('月次請求の備考・差額から確認してください。','Use Remarks / adjustment in Monthly billing.')+'</p>':'');
   if(i==='batch'){
    // Choose individual draft pages before printing, without financial side effects.
    $('dialog-content').innerHTML=heading+'<div class="actions"><button id="ops-print-selected" class="primary">'+t('選択分を印刷 / PDF保存','Print selected / Save PDF')+'</button></div><div class="invoice-preview">'+chosen.map((x,j)=>'<div><label><input type="checkbox" class="ops-invoice-check" data-print-index="'+j+'" checked> '+esc(x.unit?x.unit+' · '+x.name:x.name)+'</label>'+opsDraftInvoiceMarkup(x)+'</div>').join('')+'</div>';
    $('print-area').innerHTML='';$('ops-print-selected').onclick=()=>{const checked=[...$('dialog-content').querySelectorAll('.ops-invoice-check:checked')].map(e=>chosen[Number(e.dataset.printIndex)]).filter(Boolean);if(!checked.length){alert(t('印刷対象を選択してください。','Select at least one invoice.'));return}$('print-area').innerHTML=checked.map(opsDraftInvoiceMarkup).join('');window.print()};
    if(!$('detail').open)$('detail').showModal();
-  }else showDocuments(chosen.map(opsDraftInvoiceMarkup).join(''));
+  }else {showDocuments(chosen.map(opsDraftInvoiceMarkup).join(''));$('dialog-content').insertAdjacentHTML('afterbegin',heading);}
   $('detail').classList.add('ops-invoice-dialog');$('detail').addEventListener('close',()=>$('detail').classList.remove('ops-invoice-dialog'),{once:true});
   $('detail').addEventListener('close',()=>{$('print-area').innerHTML='';$('dialog-content').innerHTML='';},{once:true});
  };
