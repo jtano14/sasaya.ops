@@ -388,6 +388,14 @@ function intakePayAliases_(db){
  }
  return out;
 }
+function intakePaySignature_(r){return [r.date,intakePayKana_(r.payer),r.amount].join('|');}
+function intakePayPrior_(r,prior){
+ const exact=prior.filter(p=>intakePaySignature_(p)===intakePaySignature_(r));
+ if(exact.length)return {kind:exact.length===1?'EXACT':'AMBIGUOUS',receipt:exact.length===1?exact[0]:null};
+ const kana=intakePayKana_(r.payer);
+ const nearby=prior.filter(p=>p.date.slice(0,7)===String(r.date||'').slice(0,7)&&((kana&&intakePayKana_(p.payer)===kana)||(r.room&&String(p.room)===String(r.room))||(p.date===r.date&&p.amount===r.amount)));
+ return {kind:nearby.length?'POSSIBLE':'NEW',receipt:null};
+}
 function intakePayMatch_(payer,aliases){const k=intakePayKana_(payer);const rooms=[...new Set(aliases.filter(a=>k&&a.kana===k).map(a=>a.room))];return rooms.length===1?rooms[0]:'';}
 const INTAKE_PAY_HEADERS_=['source_hash','approved_at_jst','property','report_month','verified_receipts_json'];
 function intakePayBook_(db,create){
@@ -402,7 +410,7 @@ function intakePaySaved_(db){
 }
 function opsPaymentIntakeRows(){
  const actor=assertOwner_(),c=intakeContext_(actor,false),db=SpreadsheetApp.openById(c.p.getProperty('REVIEW_DB_ID')),aliases=intakePayAliases_(db),saved=intakePaySaved_(db);
- const invoices=opsReviewData().invoices.filter(x=>x.property==='BAMBOO'&&x.classification==='EXTERNAL'&&Number.isSafeInteger(x.gross)).map(x=>({key:x.testKey,room:x.account,cycle:x.cycle,gross:x.gross}));
+ const invoices=opsReviewData().invoices.filter(x=>x.property==='BAMBOO'&&x.classification==='EXTERNAL'&&Number.isSafeInteger(x.gross)).map(x=>({key:x.testKey,room:x.account,cycle:x.cycle,gross:x.gross,date:x.date}));
  const records=c.sh.getLastRow()>1?c.sh.getRange(2,1,c.sh.getLastRow()-1,INTAKE_HEADERS_.length).getDisplayValues():[];
  const pending=records.filter(r=>r[4]==='BAMBOO'&&r[5]==='PAYMENTS'&&!saved.some(s=>s.key===r[0])).map(r=>{
   const month=intakePayMonth_(r[3])||r[6],data={key:r[0],filename:r[7],received:r[1],month,original:opsOriginal_(r[8]),ocr:opsOriginal_(r[9]),status:r[11],rows:[]};
@@ -412,7 +420,7 @@ function opsPaymentIntakeRows(){
   }
   return data;
  });
- return {pending,saved:saved.map(s=>({...s,original:opsOriginal_(records.find(r=>r[0]===s.key)?.[8])})),invoices,rooms:[...new Set(aliases.map(a=>a.room))]};
+ return {pending,saved:saved.map(s=>({...s,original:opsOriginal_(records.find(r=>r[0]===s.key)?.[8])})),invoices,rooms:[...new Set(aliases.map(a=>a.room))],aliases:aliases.map(a=>({room:a.room,kana:a.kana}))};
 }
 /** Owner-approved remittance evidence, not a bank import or live ledger posting. */
 function opsApprovePaymentIntake(key,entry){
@@ -427,15 +435,25 @@ function opsApprovePaymentIntake(key,entry){
   const files=['.pdf','.jpg','.png','.gif','.bmp'].map(ext=>intakeExistingFile_(folder,key+ext,actor)).filter(Boolean);
   if(files.length!==1||intakeHash_(files[0].getBlob())!==key)throw new Error('Original missing or hash mismatch.');
   const invoices=opsReviewData().invoices.filter(x=>x.property==='BAMBOO'&&x.classification==='EXTERNAL'&&Number.isSafeInteger(x.gross));
-  const seen=new Set(saved.flatMap(x=>x.receipts).map(x=>[x.date,intakePayKana_(x.payer),x.amount].join('|')));
-  const rows=entry.rows.map(r=>{
+  const prior=saved.flatMap(x=>x.receipts),seen=new Set(),rows=[];let skipped=0;
+  for(const r of entry.rows){
    const date=stage08Date_(r.date),payer=String(r.payer||'').trim(),amount=r.amount,invoice=invoices.filter(x=>x.testKey===r.invoiceKey&&x.account===String(r.room)&&date&&x.date&&x.date<=date);
    if(!date||date.slice(0,7)!==entry.month||!payer||payer.length>100||!Number.isSafeInteger(amount)||amount<1||amount>100000000||invoice.length!==1)throw new Error('Invalid receipt or invoice selection. Verify each row and the receipt month.');
-   const sig=[date,intakePayKana_(payer),amount].join('|');if(seen.has(sig))throw new Error('Possible duplicate receipt; no report saved.');seen.add(sig);
-   const x=invoice[0];return {date,payer,amount,room:x.account,invoiceKey:x.testKey,cycle:x.cycle,gross:x.gross};
-  });
+   const x=invoice[0],row={date,payer,amount,room:x.account,invoiceKey:x.testKey,cycle:x.cycle,gross:x.gross};
+   const sig=intakePaySignature_(row);
+   if(seen.has(sig))throw new Error('Repeated receipt within this report. Verify the source before approval.');
+   seen.add(sig);
+   const match=intakePayPrior_(row,prior);
+   if(match.kind==='AMBIGUOUS')throw new Error('Ambiguous previously approved receipt. Owner review required.');
+   if(match.kind==='EXACT'){
+    if(match.receipt.room!==row.room||match.receipt.invoiceKey!==row.invoiceKey)throw new Error('An already approved receipt has a different invoice or room. Do not reassign it here.');
+    skipped++;continue;
+   }
+   if(match.kind==='POSSIBLE'&&r.distinctConfirmed!==true)throw new Error('A similar receipt was previously approved. Confirm that this is a separate receipt.');
+   rows.push(row);
+  }
   const json=JSON.stringify(rows);if(json.length>40000)throw new Error('Report too large.');
   const sh=intakePayBook_(db,true),row=sh.getLastRow()+1;if(row>1500)throw new Error('Payment review register capacity reached.');sh.getRange(row,1,1,5).setNumberFormat('@').setValues([[key,Utilities.formatDate(new Date(),'Asia/Tokyo','yyyy-MM-dd HH:mm:ss'),'BAMBOO',entry.month,json].map(intakeCell_)]);SpreadsheetApp.flush();
-  return {ok:true,count:rows.length,total:rows.reduce((n,r)=>n+r.amount,0)};
+  return {ok:true,count:rows.length,skipped,total:rows.reduce((n,r)=>n+r.amount,0)};
  }finally{lock.releaseLock();}
 }
