@@ -153,7 +153,8 @@ function opsPaymentNotice_(cutoff){
 function opsBillingPreparation(month){
  assertOwner_();const plan=opsBillingPlan_(month),d=opsReviewData();if(!d.registry.enabled)throw new Error('Confidential review disabled.');
  const props=PropertiesService.getScriptProperties(),db=SpreadsheetApp.openById(props.getProperty('REVIEW_DB_ID'));
- const today=Utilities.formatDate(new Date(),'Asia/Tokyo','yyyy-MM-dd'),cutoff=Object.fromEntries(Object.entries(plan).map(([p,v])=>[p,v.issue<today?v.issue:today]));
+ // For unissued Bamboo drafts the cutoff is the actual processing day in Japan, not the printed issue date.
+ const today=Utilities.formatDate(new Date(),'Asia/Tokyo','yyyy-MM-dd'),cutoff={BAMBOO:today};
  const saved=intakePaySaved_(db).filter(s=>/^\d{4}-\d{2}-\d{2}/.test(s.approved||'')&&s.approved.slice(0,10)<=cutoff.BAMBOO).flatMap(s=>(s.receipts||[]).filter(r=>r.date&&r.date<=cutoff.BAMBOO)),annotations=opsBillingAnnotations_(d,month,props);
  const previous=opsShiftMonth_(month+'-01',-1).slice(0,7),rentPeriod=month;
  const prior=d.invoices.filter(x=>x.property==='BAMBOO'&&x.cycle===previous&&x.classification==='EXTERNAL'&&Number.isSafeInteger(x.gross));
@@ -169,7 +170,6 @@ function opsBillingPreparation(month){
   const proposed=eligible&&!applied&&!deferred&&!annotation?.identityChanged;
   return {room:x.account,cycle:x.cycle,rentPeriod,invoiceKey:x.testKey,billed:x.gross,received,receiptCount:matching.length,difference,notice:!!(sameResident&&x.gross>0&&matching.length===0),eligible,applied,deferred,proposed,stale:(!!approval&&!applied)||(!!deferral&&!deferred)||!!annotation?.identityChanged};
  });
- const groupPrior=opsGroupPayInvoices_(d,previous);
  for(const p of Object.keys(annotations))for(const a of annotations[p]){
   // An old decision is retained but never silently re-applied after a receipt or resident changes.
   const payment=p==='BAMBOO'?payments.find(x=>x.room===a.account):null;
@@ -179,9 +179,7 @@ function opsBillingPreparation(month){
   a.stale=!!a.identityChanged||!!payment?.stale||!!(a.approved||a.deferred)&&!payment;
   a.requiresReview=!!(a.stale||payment?.proposed||payment?.deferred||payment?.eligible&&!payment.applied);
   a.deferred=!!payment?.deferred;
-  const group=p==='BAMBOO'?[]:groupPrior.filter(x=>x.property===p&&opsGroupPayAccount_(d,x)===a.account);
-  const missing=p==='BAMBOO'?payment?.notice:group.length===1&&group[0].date&&group[0].date<=cutoff[p]&&!opsGroupPayState_(props,group[0],cutoff[p]).confirmed;
-  a.paymentNotice=missing?opsPaymentNotice_(cutoff[p]):'';
+  a.paymentNotice=p==='BAMBOO'&&payment?.notice?opsPaymentNotice_(cutoff.BAMBOO):'';
   delete a.approved;delete a.identity;delete a.identityChanged;
  }
  return {month,previous,cutoff,payments,annotations,profiles:Object.fromEntries(Object.keys(plan).map(p=>[p,opsBillingProfile_(p)]))};
