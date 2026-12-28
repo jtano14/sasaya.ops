@@ -715,9 +715,12 @@ function stage08ReviewBook_(){
   return db;
 }
 function stage08Rows_(db,name){
-  const sh=db.getSheetByName(name), h=S08_HEADERS[name]; 
-  if(!sh||!h||sh.getLastRow()<1||sh.getLastRow()>1500||JSON.stringify(sh.getRange(1,1,1,h.length).getDisplayValues()[0])!==JSON.stringify(h))throw new Error('Review schema mismatch: '+name);
-  return sh.getLastRow()===1?[]:sh.getRange(2,1,sh.getLastRow()-1,h.length).getValues().filter(r=>r.some(v=>v!==''&&v!==null));
+  const sh=db.getSheetByName(name), h=S08_HEADERS[name], last=sh?sh.getLastRow():0;
+  if(!sh||!h||last<1||last>1500)throw new Error('Review schema mismatch: '+name);
+  // Read header and rows in one service request; header values must still match exactly.
+  const all=sh.getRange(1,1,last,h.length).getValues();
+  if(JSON.stringify(all[0])!==JSON.stringify(h))throw new Error('Review schema mismatch: '+name);
+  return all.slice(1).filter(r=>r.some(v=>v!==''&&v!==null));
 }
 function stage08Date_(v){
   if(v instanceof Date)v=Utilities.formatDate(v,'Asia/Tokyo','yyyy-MM-dd');
@@ -727,8 +730,8 @@ function stage08Date_(v){
 function stage08Money_(v){if(v===''||v===null||v===undefined)return null;const n=Number(v);return Number.isSafeInteger(n)&&n>=0?n:null;}
 function stage08Link_(v){const m=String(v||'').match(/^https:\/\/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]{10,})\/view(?:\?[^#]*)?$/);return m?'https://drive.google.com/file/d/'+m[1]+'/view':null;}
 function stage08Room_(v){return /^\d{1,6}$/.test(String(v))?String(v):null;}
-function stage08Registry_(){
-  const db=stage08ReviewBook_(), read=n=>stage08Rows_(db,n), asText=v=>String(v??'').trim(), amount=stage08Money_, date=stage08Date_;
+function stage08Registry_(reader){
+  const read=reader||((db)=>n=>stage08Rows_(db,n))(stage08ReviewBook_()), asText=v=>String(v??'').trim(), amount=stage08Money_, date=stage08Date_;
   const idx=(rows,col,filter)=>{const m=new Map();for(const r of rows){if(filter&&!filter(r))continue;const k=stage08Room_(r[col]);if(!k)throw new Error('Invalid room key.');if(m.has(k))throw new Error('Duplicate room key in review data.');m.set(k,r);}return m;};
   const bamboo=read('REVIEW_Bamboo'), evidence=idx(read('REVIEW_ContractEvidence'),0), fees=idx(read('REVIEW_FeeEvidence'),0),
     collections=idx(read('REVIEW_MoveInCollections'),0,r=>!!stage08Room_(r[0]));
@@ -905,24 +908,29 @@ function opsSettlementDraftTest(key,entry){
   p.setProperty(k,JSON.stringify(draft));return {key,draft};
  }finally{lock.releaseLock()}
 }
-function opsReviewData(){
+function opsReviewData(){return opsReviewDataCore_(false);}
+// Request-scoped reads only. No persistent cache of confidential or financial records.
+function opsReviewDataCore_(billingOnly,cycles){
   assertOwner_();
   if(PropertiesService.getScriptProperties().getProperty('REVIEW_TENANTS_ENABLED')!=='TRUE')return {registry:{enabled:false}};
-  const db=stage08ReviewBook_(),registry={enabled:true,...stage08Registry_()}, read=n=>stage08Rows_(db,n);
+  const db=stage08ReviewBook_(),memo=new Map(),read=n=>{if(!memo.has(n))memo.set(n,stage08Rows_(db,n));return memo.get(n);},registry={enabled:true,...stage08Registry_(read)};
   const safeMonth=v=>v instanceof Date?Utilities.formatDate(v,'Asia/Tokyo','yyyy-MM'):String(v||'');
   const utility=read('REVIEW_UtilityPDF').filter(r=>!/duplicate|excluded/i.test(String(r[13]))).map(r=>({month:safeMonth(r[0]),cycle:safeMonth(r[1]),property:String(r[2]),type:String(r[3]),start:stage08Date_(r[4]),end:stage08Date_(r[5]),usage:String(r[6]??''),unit:String(r[7]??''),gross:stage08Money_(r[8]),tax:stage08Money_(r[9]),taxPreview:stage08Money_(r[8])===null||!/(POWER|WATER)/i.test(String(r[3]))?null:opsUtilityIncludedTax_(stage08Money_(r[8])),file:String(r[10]),link:opsOriginal_(r[11]),page:String(r[12]),status:String(r[13])}));
-  const invoices=read('REVIEW_InvoicePDF').map(r=>({cycle:safeMonth(r[0]),property:String(r[1]),date:stage08Date_(r[2]),page:String(r[3]),account:String(r[4]),gross:stage08Money_(r[5]),tax:stage08Money_(r[6]),classification:String(r[7]),file:String(r[8]),link:opsOriginal_(r[9]),status:String(r[10])}));
-  const props=PropertiesService.getScriptProperties(), lineRows=db.getSheetByName('REVIEW_InvoiceLines')?read('REVIEW_InvoiceLines'):[];
+  const invoices=read('REVIEW_InvoicePDF').filter(r=>!billingOnly||!cycles||cycles.includes(safeMonth(r[0]))).map(r=>({cycle:safeMonth(r[0]),property:String(r[1]),date:stage08Date_(r[2]),page:String(r[3]),account:String(r[4]),gross:stage08Money_(r[5]),tax:stage08Money_(r[6]),classification:String(r[7]),file:String(r[8]),link:opsOriginal_(r[9]),status:String(r[10])}));
+  const props=billingOnly?{}:PropertiesService.getScriptProperties().getProperties(), lineRows=!billingOnly&&db.getSheetByName('REVIEW_InvoiceLines')?read('REVIEW_InvoiceLines'):[], lineIndex=new Map();
+  const lineKey=(cycle,property,account,gross)=>JSON.stringify([cycle,property,account,gross]);
+  for(const r of lineRows)if(r[11]==='PDF_LINES_CHECKED'){const k=lineKey(safeMonth(r[0]),String(r[1]),String(r[2]),stage08Money_(r[3])),rows=lineIndex.get(k)||[];rows.push(r);lineIndex.set(k,rows);}
   for(const x of invoices){
    if(x.property==='CHOKO')x.accountName=opsChokoName_(x.account,registry.choko);
-   const matches=lineRows.filter(r=>safeMonth(r[0])===x.cycle&&String(r[1])===x.property&&String(r[2])===x.account&&stage08Money_(r[3])===x.gross&&r[11]==='PDF_LINES_CHECKED');
+   const matches=lineIndex.get(lineKey(x.cycle,x.property,x.account,x.gross))||[];
    if(matches.length===1){const r=matches[0], v=r.slice(4,10).map(stage08Money_);if(v.every(n=>n!==null)&&v.slice(0,5).reduce((a,b)=>a+b,0)===x.gross){x.lines={rent:v[0],management:v[1],power:v[2],water:v[3],other:v[4],tax:v[5]};}}
-   x.testKey=opsInvoiceKey_(x);const raw=props.getProperty('OPS_PAY_TEST_'+x.testKey);
+   x.testKey=opsInvoiceKey_(x);const raw=props['OPS_PAY_TEST_'+x.testKey];
    x.testConfirmed=raw!=null&&/^(0|[1-9]\d*)$/.test(raw)&&Number.isSafeInteger(Number(raw))&&Number(raw)<=100000000&&x.gross!=null;
    x.testReceived=x.testConfirmed?Number(raw):null;
    x.testAdjustment=x.testConfirmed?opsPaymentAdjustment_(x.gross,x.testReceived):null;
   }
-  for(const h of registry.history){h.utilityEvidence=opsSettlementEvidence_(h,utility);h.preset=opsSettlementPreset_(h,utility,invoices,registry);const raw=props.getProperty('OPS_SETTLE_DRAFT_'+h.testKey);h.draft=raw?JSON.parse(raw):null;if(h.draft){try{const c=opsSettlementCalc_(h,h.draft);if(!h.utilityEvidence||c.net!==h.draft.net||c.commonDue!==h.draft.commonDue)h.draft.approved=false;}catch(_){h.draft.approved=false;}}}
+  if(billingOnly)return {registry,utility,invoices};
+  for(const h of registry.history){h.utilityEvidence=opsSettlementEvidence_(h,utility);h.preset=opsSettlementPreset_(h,utility,invoices,registry);const raw=props['OPS_SETTLE_DRAFT_'+h.testKey];h.draft=raw?JSON.parse(raw):null;if(h.draft){try{const c=opsSettlementCalc_(h,h.draft);if(!h.utilityEvidence||c.net!==h.draft.net||c.commonDue!==h.draft.commonDue)h.draft.approved=false;}catch(_){h.draft.approved=false;}}}
   const documents=read('REVIEW_SourceFiles').map(r=>({name:String(r[0]),link:opsOriginal_(r[1]),type:String(r[2]),status:String(r[3])}));
   return {registry,renewals:opsRenewals_(registry),utility,invoices,documents};
 }
@@ -976,8 +984,9 @@ function opsApproveUtilityLiability(room,month){
   return opsDraftPreview(month);
  }finally{lock.releaseLock()}
 }
-function opsDraftPreview(month){
- assertOwner_();const d=opsReviewData();if(!d.registry.enabled)throw new Error('Confidential review disabled.');
+function opsDraftPreview(month){assertOwner_();return opsDraftPreviewCore_(month,opsReviewDataCore_(true));}
+function opsDraftPreviewCore_(month,d){
+ if(!d.registry.enabled)throw new Error('Confidential review disabled.');
  const plan=opsDraftPlan_(month),p=plan.BAMBOO;
  const bamboo=d.registry.rooms.filter(r=>r.count).map(r=>({...opsDraftRates_(r,p),room:r.room,names:r.names,englishNames:r.englishNames,advanceReview:!!r.fee?.advance,blocked:true}));
  const evidence=(property,month)=>d.utility.filter(x=>x.property===property&&x.month===month&&!/duplicate|excluded/i.test(x.status));
