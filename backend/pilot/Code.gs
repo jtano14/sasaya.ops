@@ -942,28 +942,56 @@ function opsDraftRates_(r,p){
  // A genuine new tenancy is handled separately in move-in review.
  return {rent:valid?r.rent:null,management:valid?r.management:null,registration:0,renewalPending:renewal,occupancyReview:overlap};
 }
+function opsBambooUtilityPair_(rows){
+ const pair=['POWER_GENERAL','POWER_LOW'].map(type=>rows.filter(x=>x.type===type));
+ if(!pair.every(xs=>xs.length===1))return null;
+ const [a,b]=pair.map(xs=>xs[0]);
+ if(a.start!==b.start||a.end!==b.end||![a,b].every(x=>Number.isSafeInteger(x.gross)&&x.gross>=0))return null;
+ const start=bamIsoDay_(a.start),end=bamIsoDay_(a.end),days=end-start+1;
+ return days>0&&days<=366?{a,b,start,end,days,total:a.gross+b.gross}:null;
+}
+function opsUtilityLiabilityKey_(r,q){
+ const data=[r.room,r.names,r.moveIn,q.a.month,q.a.start,q.a.end,q.a.gross,q.b.gross,q.a.file,q.b.file,q.a.page,q.b.page];
+ return 'OPS_UTILITY_LIABILITY_'+Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify(data),Utilities.Charset.UTF_8).map(b=>('0'+((b+256)%256).toString(16)).slice(-2)).join('');
+}
+function opsUtilityOverlap_(r,history,q){
+ if(!r.flags.includes('OCCUPANCY_OVERLAP'))return false;
+ const prior=history.filter(h=>h.room===r.room);
+ // A completed historical overlap cannot block a later, non-overlapping service period.
+ return !prior.length||prior.some(h=>!h.departure||bamIsoDay_(h.departure)>=q.start);
+}
+function opsUtilityDays_(r,q){
+ if(!r.checked||!r.moveIn||r.flags.includes('RESIDENT_COUNT_MISMATCH'))return null;
+ return Math.max(0,Math.min(q.end,bamIsoDay_(r.expiry))-Math.max(q.start,bamIsoDay_(r.moveIn))+1);
+}
+function opsApproveUtilityLiability(room,month){
+ assertOwner_();const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try{
+  const d=opsReviewData();if(!d.registry.enabled)throw new Error('Confidential review disabled.');
+  const p=opsDraftPlan_(month).BAMBOO,r=d.registry.rooms.find(x=>x.room===String(room)&&x.count>0);
+  const q=opsBambooUtilityPair_(d.utility.filter(x=>x.property==='BAMBOO'&&x.month===p.utility&&!/duplicate|excluded/i.test(x.status)));
+  if(!r||!q||opsUtilityDays_(r,q)!==q.days||!opsUtilityOverlap_(r,d.registry.history,q))throw new Error('Current tenancy or utility period must be reviewed.');
+  const props=PropertiesService.getScriptProperties(),key=opsUtilityLiabilityKey_(r,q);
+  if(!props.getProperty(key))props.setProperty(key,JSON.stringify({confirmedAt:new Date().toISOString(),room:r.room,periodStart:q.a.start,periodEnd:q.a.end,decision:'CURRENT_TENANT_FULL_PERIOD'}));
+  return opsDraftPreview(month);
+ }finally{lock.releaseLock()}
+}
 function opsDraftPreview(month){
-  assertOwner_();const d=opsReviewData();if(!d.registry.enabled)throw new Error('Confidential review disabled.');
-  const plan=opsDraftPlan_(month), p=plan.BAMBOO;
-  const bamboo=d.registry.rooms.filter(r=>r.count).map(r=>{
-    const rates=opsDraftRates_(r,p);
-    return {room:r.room,names:r.names,englishNames:r.englishNames,...rates,advanceReview:!!r.fee?.advance,blocked:true};
-  });
-  const evidence=(property,month)=>d.utility.filter(x=>x.property===property&&x.month===month&&!/duplicate|excluded/i.test(x.status));
-  const bambooEvidence=evidence('BAMBOO',p.utility), chokoEvidence=evidence('CHOKO',plan.CHOKO.utility);
-  // Only a candidate: actual room-day liability and final approval remain mandatory.
-  const pair=['POWER_GENERAL','POWER_LOW'].map(type=>bambooEvidence.filter(x=>x.type===type));
-  if(pair.every(x=>x.length===1)&&pair[0][0].start===pair[1][0].start&&pair[0][0].end===pair[1][0].end&&pair.every(x=>x[0].gross!==null)){
-   const [a,b]=pair.map(x=>x[0]),start=bamIsoDay_(a.start),end=bamIsoDay_(a.end),days=end-start+1,total=a.gross+b.gross;
-   if(days>0&&days<=366)for(const x of bamboo){
-    const r=d.registry.rooms.find(r=>r.room===x.room);
-    if(!r.checked||!r.moveIn||r.flags.includes('OCCUPANCY_OVERLAP')||r.flags.includes('RESIDENT_COUNT_MISMATCH'))continue;
-    const occupied=Math.max(0,Math.min(end,bamIsoDay_(r.expiry))-Math.max(start,bamIsoDay_(r.moveIn))+1);
-    x.utility=occupied===days?Math.ceil(total*3/75):Math.ceil(total*3/(75*days))*occupied;
-    x.utilityDays=occupied;x.utilityTax=opsUtilityIncludedTax_(x.utility);
-   }
-  }
-  return {plan,bamboo,bambooEvidence,chokoEvidence,hikari:d.registry.hikari,blocked:true};
+ assertOwner_();const d=opsReviewData();if(!d.registry.enabled)throw new Error('Confidential review disabled.');
+ const plan=opsDraftPlan_(month),p=plan.BAMBOO;
+ const bamboo=d.registry.rooms.filter(r=>r.count).map(r=>({...opsDraftRates_(r,p),room:r.room,names:r.names,englishNames:r.englishNames,advanceReview:!!r.fee?.advance,blocked:true}));
+ const evidence=(property,month)=>d.utility.filter(x=>x.property===property&&x.month===month&&!/duplicate|excluded/i.test(x.status));
+ const bambooEvidence=evidence('BAMBOO',p.utility),chokoEvidence=evidence('CHOKO',plan.CHOKO.utility),q=opsBambooUtilityPair_(bambooEvidence);
+ if(q)for(const x of bamboo){
+  const r=d.registry.rooms.find(r=>r.room===x.room),occupied=opsUtilityDays_(r,q);
+  if(occupied===null)continue;
+  const overlap=opsUtilityOverlap_(r,d.registry.history,q),confirmed=overlap&&!!PropertiesService.getScriptProperties().getProperty(opsUtilityLiabilityKey_(r,q));
+  if(overlap&&!confirmed){x.utilityApprovalAvailable=occupied===q.days;x.utilityPeriodStart=q.a.start;x.utilityPeriodEnd=q.a.end;continue;}
+  x.occupancyReview=false;
+  x.utility=occupied===q.days?Math.ceil(q.total*3/75):Math.ceil(q.total*3/(75*q.days))*occupied;
+  x.utilityDays=occupied;x.utilityTax=opsUtilityIncludedTax_(x.utility);
+ }
+ return {plan,bamboo,bambooEvidence,chokoEvidence,hikari:d.registry.hikari,blocked:true};
 }
 function verifySasayaConsolidated(){
   assertOwner_();verifyStage08A();
