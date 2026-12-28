@@ -341,3 +341,101 @@ function opsApproveBambooIntake(key,entry){
     SpreadsheetApp.flush();return {ok:true,month:pair.month,cycle:pair.cycle,gross:pair.meters.reduce((n,m)=>n+m.gross,0)};
   }finally{lock.releaseLock();}
 }
+
+
+/** Handwritten payment OCR: preserve uncertain or unpaired fields for owner review. */
+function intakePayKana_(v){return String(v||'').normalize('NFKC').replace(/[\u3041-\u3096]/g,s=>String.fromCharCode(s.charCodeAt(0)+96)).replace(/[\s・･、,]/g,'');}
+function intakePayMonth_(subject){const dates=[...String(subject||'').normalize('NFKC').matchAll(/\b(20\d{2})\s*[-/.]\s*(0?[1-9]|1[0-2])\b/g)].map(m=>m[1]+'-'+m[2].padStart(2,'0'));return new Set(dates).size===1?dates[0]:'';}
+function intakePayParse_(text,hint){
+ const rows=[],pending=[],amounts=[];let lastDay=0,month=hint;
+ const push=()=>{if(pending.length&&amounts.length===pending.length)pending.forEach((r,j)=>{r.amount=amounts[j];r.pairing=pending.length===1?'SINGLE':'READING_ORDER';});rows.push(...pending);pending.length=0;amounts.length=0;};
+ const amt=s=>{const v=Number(s.replace(/[,()円\s]/g,''));return Number.isSafeInteger(v)&&v>0&&v<=100000000?v:null;};
+ for(const original of String(text||'').normalize('NFKC').split(/\r?\n/)){
+  const line=original.trim();if(!line)continue;
+  const d=line.match(/^(?:(\d{1,2})\/)?(\d{1,2})\s*([ァ-ヿー].*)$/);
+  if(d){
+   if(amounts.length)push();
+   if(d[1]&&month&&Number(d[1])!==Number(month.slice(5)))month='';
+   const day=Number(d[2]),candidate=month?month+'-'+String(day).padStart(2,'0'):'';
+   const date=day>=lastDay&&stage08Date_(candidate)?candidate:'';
+   if(date)lastDay=day;
+   pending.push({date,payer:'',amount:null,pairing:'UNPAIRED',raw:line}); 
+  }
+  let rest=d?d[3]:line;
+  if(/^[(]?\d[\d,]*[)]?\s*円?$/.test(rest)){amounts.push(amt(rest));continue;}
+  const m=rest.match(/\s+([(]?\d[\d,]*[)]?\s*円?)$/);
+  if(m){amounts.push(amt(m[1]));rest=rest.slice(0,m.index).trim();}
+  rest=rest.replace(/\([^)]*\)/g,'').trim();
+  if(!rest)continue;
+  if(!/^[ァ-ヿー\s・]+$/.test(rest))continue;
+  let r=pending[pending.length-1];
+  if(!d&&amounts.length){push();r=null;}
+  if(!r||(!d&&r.payer.trim().split(/\s+/).length>=2)){r={date:'',payer:'',amount:null,pairing:'UNPAIRED',raw:line};pending.push(r);}
+  r.payer=(r.payer+' '+rest).trim();
+ }
+ push();
+ return rows.filter(r=>r.payer||r.amount!==null).slice(0,100);
+}
+function intakePayAliases_(db){
+ const sh=db.getSheetByName('REVIEW_Bamboo'),head=sh.getRange(1,1,1,28).getDisplayValues()[0];
+ if(head[1]!=='Room'||head[13]!=='Kana 1'||head[14]!=='Kana 2'||!head[23].startsWith('Bank remitter kana 1')||!head[24].startsWith('Bank remitter kana 2'))throw new Error('Payer alias schema mismatch.');
+ const out=[];
+ for(const r of sh.getRange(2,1,Math.max(1,sh.getLastRow()-1),28).getDisplayValues()){
+  if(r[20]!=='CURRENT_SNAPSHOT'||!Number(r[2])||!stage08Room_(r[1]))continue;
+  const a=r[13].trim().split(/\s+/),b=r[14].trim().split(/\s+/),shared=a.length===2&&b.length===2&&a[0]===b[0]?a.join(' ')+' '+b[1]:'';
+  const names=[r[13],r[14],r[23],r[24],r[13]&&r[14]?r[13]+' '+r[14]:'',shared].filter(Boolean);
+  for(const name of names)out.push({room:r[1],name,kana:intakePayKana_(name)});
+ }
+ return out;
+}
+function intakePayMatch_(payer,aliases){const k=intakePayKana_(payer);const rooms=[...new Set(aliases.filter(a=>k&&a.kana===k).map(a=>a.room))];return rooms.length===1?rooms[0]:'';}
+const INTAKE_PAY_HEADERS_=['source_hash','approved_at_jst','property','report_month','verified_receipts_json'];
+function intakePayBook_(db,create){
+ let sh=db.getSheetByName('REVIEW_PaymentIntake');
+ if(!sh&&create){sh=db.insertSheet('REVIEW_PaymentIntake');sh.getRange(1,1,1,INTAKE_PAY_HEADERS_.length).setValues([INTAKE_PAY_HEADERS_]);sh.setFrozenRows(1);}
+ if(!sh)return null;
+ if(sh.getLastRow()<1||sh.getLastRow()>1500||JSON.stringify(sh.getRange(1,1,1,INTAKE_PAY_HEADERS_.length).getDisplayValues()[0])!==JSON.stringify(INTAKE_PAY_HEADERS_))throw new Error('Payment review schema mismatch.');
+ return sh;
+}
+function intakePaySaved_(db){
+ const sh=intakePayBook_(db,false);return !sh||sh.getLastRow()<2?[]:sh.getRange(2,1,sh.getLastRow()-1,5).getDisplayValues().map(r=>({key:r[0],approved:r[1],property:r[2],month:r[3],receipts:JSON.parse(r[4])}));
+}
+function opsPaymentIntakeRows(){
+ const actor=assertOwner_(),c=intakeContext_(actor,false),db=SpreadsheetApp.openById(c.p.getProperty('REVIEW_DB_ID')),aliases=intakePayAliases_(db),saved=intakePaySaved_(db);
+ const invoices=opsReviewData().invoices.filter(x=>x.property==='BAMBOO'&&x.classification==='EXTERNAL'&&Number.isSafeInteger(x.gross)).map(x=>({key:x.testKey,room:x.account,cycle:x.cycle,gross:x.gross}));
+ const records=c.sh.getLastRow()>1?c.sh.getRange(2,1,c.sh.getLastRow()-1,INTAKE_HEADERS_.length).getDisplayValues():[];
+ const pending=records.filter(r=>r[4]==='BAMBOO'&&r[5]==='PAYMENTS'&&!saved.some(s=>s.key===r[0])).map(r=>{
+  const month=intakePayMonth_(r[3])||r[6],data={key:r[0],filename:r[7],received:r[1],month,original:opsOriginal_(r[8]),ocr:opsOriginal_(r[9]),status:r[11],rows:[]};
+  if(r[11]==='OCR_PENDING_REVIEW'&&r[9]){
+   const base=intakeFolder_(c.root,'08 Incoming Documents',actor),prop=intakeFolder_(base,'BAMBOO',actor),folder=intakeFolder_(prop,'OCR - Pending Review',actor),doc=intakeExistingFile_(folder,r[0]+' OCR',actor);
+   if(doc)data.rows=intakePayParse_(intakeReadText_(doc),month).map(x=>({...x,room:intakePayMatch_(x.payer,aliases)}));
+  }
+  return data;
+ });
+ return {pending,saved:saved.map(s=>({...s,original:opsOriginal_(records.find(r=>r[0]===s.key)?.[8])})),invoices,rooms:[...new Set(aliases.map(a=>a.room))]};
+}
+/** Owner-approved remittance evidence, not a bank import or live ledger posting. */
+function opsApprovePaymentIntake(key,entry){
+ const actor=assertOwner_(),lock=LockService.getScriptLock();lock.waitLock(30000);
+ try{
+  if(!/^[a-f0-9]{64}$/.test(key||'')||entry?.confirmed!==true||!/^20\d{2}-(0[1-9]|1[0-2])$/.test(entry.month||'')||!Array.isArray(entry.rows)||entry.rows.length<1||entry.rows.length>100)throw new Error('Complete and verify the report.');
+  const c=intakeContext_(actor,false),db=SpreadsheetApp.openById(c.p.getProperty('REVIEW_DB_ID')),saved=intakePaySaved_(db);
+  if(saved.some(x=>x.key===key))throw new Error('Report already approved.');
+  const matches=c.sh.getRange(2,1,Math.max(1,c.sh.getLastRow()-1),INTAKE_HEADERS_.length).getDisplayValues().filter(r=>r[0]===key&&r[4]==='BAMBOO'&&r[5]==='PAYMENTS'&&r[11]==='OCR_PENDING_REVIEW');
+  if(matches.length!==1)throw new Error('Pending source missing or ambiguous.');
+  const base=intakeFolder_(c.root,'08 Incoming Documents',actor),prop=intakeFolder_(base,'BAMBOO',actor),folder=intakeFolder_(prop,'Originals - Pending Review',actor);
+  const files=['.pdf','.jpg','.png','.gif','.bmp'].map(ext=>intakeExistingFile_(folder,key+ext,actor)).filter(Boolean);
+  if(files.length!==1||intakeHash_(files[0].getBlob())!==key)throw new Error('Original missing or hash mismatch.');
+  const invoices=opsReviewData().invoices.filter(x=>x.property==='BAMBOO'&&x.classification==='EXTERNAL'&&Number.isSafeInteger(x.gross));
+  const seen=new Set(saved.flatMap(x=>x.receipts).map(x=>[x.date,intakePayKana_(x.payer),x.amount].join('|')));
+  const rows=entry.rows.map(r=>{
+   const date=stage08Date_(r.date),payer=String(r.payer||'').trim(),amount=r.amount,invoice=invoices.filter(x=>x.testKey===r.invoiceKey&&x.account===String(r.room)&&date&&x.date&&x.date<=date);
+   if(!date||date.slice(0,7)!==entry.month||!payer||payer.length>100||!Number.isSafeInteger(amount)||amount<1||amount>100000000||invoice.length!==1)throw new Error('Invalid receipt or invoice selection. Verify each row and the receipt month.');
+   const sig=[date,intakePayKana_(payer),amount].join('|');if(seen.has(sig))throw new Error('Possible duplicate receipt; no report saved.');seen.add(sig);
+   const x=invoice[0];return {date,payer,amount,room:x.account,invoiceKey:x.testKey,cycle:x.cycle,gross:x.gross};
+  });
+  const json=JSON.stringify(rows);if(json.length>40000)throw new Error('Report too large.');
+  const sh=intakePayBook_(db,true),row=sh.getLastRow()+1;if(row>1500)throw new Error('Payment review register capacity reached.');sh.getRange(row,1,1,5).setNumberFormat('@').setValues([[key,Utilities.formatDate(new Date(),'Asia/Tokyo','yyyy-MM-dd HH:mm:ss'),'BAMBOO',entry.month,json].map(intakeCell_)]);SpreadsheetApp.flush();
+  return {ok:true,count:rows.length,total:rows.reduce((n,r)=>n+r.amount,0)};
+ }finally{lock.releaseLock();}
+}
