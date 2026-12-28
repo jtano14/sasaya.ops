@@ -988,7 +988,7 @@ function opsLoad(){
   $('ops-annotation-save').onclick=()=>{const btn=$('ops-annotation-save'),apply=$('ops-carry-apply')?.checked===true,remark=$('ops-invoice-remark').value;
    if(remark.split(/\r?\n/).length>5){alert(t('備考は5行以内','Remarks must be at most five lines'));return}
    if(apply&&!confirm(t('同一入居者、前回請求の差額および追加入金がないことを確認しましたか？','Confirm the same resident, prior invoice balance and no additional receipt?')))return;
-   btn.disabled=true;google.script.run.withSuccessHandler(v=>{opsBillingPrep=v;if(dlg.open)dlg.close();render()}).withFailureHandler(err=>{btn.disabled=false;alert(String(err?.message||'Could not save'))}).opsSaveBillingAnnotation(month,prop,account,{remark,apply,confirmed:apply,invoiceKey:pay?.invoiceKey,billed:pay?.billed,received:pay?.received,difference:pay?.difference});
+   btn.disabled=true;google.script.run.withSuccessHandler(v=>{opsBillingPrep=v;if(dlg.open)dlg.close();render()}).withFailureHandler(err=>{btn.disabled=false;alert(String(err?.message||'Could not save'))}).opsSaveBillingAnnotation(month,prop,account,{remark,apply,confirmed:apply,invoiceKey:pay?.invoiceKey??null,billed:pay?.billed??null,received:pay?.received??null,difference:pay?.difference??null});
   };
   if(!dlg.open)dlg.showModal();
  };
