@@ -98,7 +98,7 @@ function opsGroupPayAccount_(d,x){
  if(x.property==='CHOKO'){
   const n=['C1','SASAYA_INTERNAL','T2','T3','C4','C5'].indexOf(x.account)+1;
   const rows=d.registry.choko.filter(r=>r.key===x.account||(n>0&&String(r.legacyNo)===String(n)));
-  return rows.length===1&&!rows[0].internal?rows[0].key:null;
+  return rows.length===1?rows[0].key:null;
  }
  if(x.property==='HIKARI'){
   const rows=d.registry.hikari.filter(r=>r.key===x.account);
@@ -106,8 +106,14 @@ function opsGroupPayAccount_(d,x){
  }
  return null;
 }
+function opsGroupPayInternal_(d,x){
+ if(x.property!=='CHOKO')return false;
+ const account=opsGroupPayAccount_(d,x);
+ return !!account&&d.registry.choko.some(r=>r.key===account&&r.internal===true);
+}
 function opsGroupPayInvoices_(d,month){
- return d.invoices.filter(x=>x.cycle===month&&['CHOKO','HIKARI'].includes(x.property)&&x.classification==='EXTERNAL'&&Number.isSafeInteger(x.gross)&&x.gross>0);
+ // Include the registered Sasaya internal charge, without changing its accounting classification.
+ return d.invoices.filter(x=>x.cycle===month&&['CHOKO','HIKARI'].includes(x.property)&&(x.classification==='EXTERNAL'||opsGroupPayInternal_(d,x))&&Number.isSafeInteger(x.gross)&&x.gross>0);
 }
 function opsGroupPayState_(props,x,cutoff){
  const raw=props.getProperty('OPS_GROUP_PAY_'+x.testKey),events=raw?JSON.parse(raw).events:[];
@@ -123,7 +129,7 @@ function opsGroupPaymentRows(month){
  return {month,rows:rows.map(x=>{
   const a=opsGroupPayAccount_(d,x),s=opsGroupPayState_(props,x);
   const available=!!a&&rows.filter(r=>r.property===x.property&&opsGroupPayAccount_(d,r)===a).length===1;
-  return {key:x.testKey,property:x.property,account:x.accountName||(x.property==='HIKARI'?opsBillingProfile_('HIKARI')?.recipient:null)||x.account,gross:x.gross,confirmed:s.confirmed,confirmedAt:s.confirmedAt,available};
+  return {key:x.testKey,property:x.property,account:x.accountName||(x.property==='HIKARI'?opsBillingProfile_('HIKARI')?.recipient:null)||x.account,gross:x.gross,confirmed:s.confirmed,confirmedAt:s.confirmedAt,available,internal:opsGroupPayInternal_(d,x)};
  })};
 }
 function opsSetGroupPayment(month,key,entry){
@@ -143,6 +149,27 @@ function opsSetGroupPayment(month,key,entry){
    s.events.push({action:entry.confirm?'CONFIRM':'UNDO',at:Utilities.formatDate(new Date(),'Asia/Tokyo','yyyy-MM-dd HH:mm:ss'),actor,source:'CEO confirmation'});
    props.setProperty('OPS_GROUP_PAY_'+key,JSON.stringify({invoiceKey:key,property:x.property,account,cycle:month,gross:x.gross,events:s.events}));
   }
+  return opsGroupPaymentRows(month);
+ }finally{lock.releaseLock();}
+}
+// Confirm only the exact outstanding issued invoices reviewed by the operator.
+function opsConfirmAllGroupPayments(month,expected){
+ const actor=assertOwner_();opsBillingPlan_(month);
+ if(!Array.isArray(expected)||!expected.length||expected.length>100||expected.some(e=>!e||!/^[a-f0-9]{64}$/.test(e.key)||!Number.isSafeInteger(e.gross)||e.gross<=0)||new Set(expected.map(e=>e.key)).size!==expected.length)throw new Error('Invalid batch confirmation.');
+ const lock=LockService.getScriptLock();lock.waitLock(10000);
+ try{
+  const d=opsReviewData(),props=PropertiesService.getScriptProperties();
+  if(!d.registry.enabled)throw new Error('Confidential review disabled.');
+  const rows=opsGroupPayInvoices_(d,month),pending=rows.map(x=>({x,account:opsGroupPayAccount_(d,x),s:opsGroupPayState_(props,x)})).filter(r=>!r.s.confirmed);
+  if(pending.length!==expected.length||pending.some(r=>!expected.some(e=>e.key===r.x.testKey&&e.gross===r.x.gross)))throw new Error('Outstanding invoices changed. Refresh and review again.');
+  const at=Utilities.formatDate(new Date(),'Asia/Tokyo','yyyy-MM-dd HH:mm:ss'),writes={};
+  for(const {x,account,s} of pending){
+   if(!account||rows.filter(r=>r.property===x.property&&opsGroupPayAccount_(d,r)===account).length!==1||rows.filter(r=>r.testKey===x.testKey).length!==1)throw new Error('Invoice account requires review.');
+   if(s.events.length>=30)throw new Error('Receipt history limit reached; contact administrator.');
+   s.events.push({action:'CONFIRM',at,actor,source:'CEO confirmation',batch:true});
+   writes['OPS_GROUP_PAY_'+x.testKey]=JSON.stringify({invoiceKey:x.testKey,property:x.property,account,cycle:month,gross:x.gross,events:s.events});
+  }
+  props.setProperties(writes,false);
   return opsGroupPaymentRows(month);
  }finally{lock.releaseLock();}
 }
