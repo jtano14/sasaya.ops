@@ -62,12 +62,27 @@ function opsBillingPlan_(month){
  for(const p of Object.keys(plan))plan[p].dueMonth=month;
  return plan;
 }
+// Preset the most recent explicitly saved contribution for the same account.
+// Do not infer an amount or tax classification from an unverified bill.
+function opsHikariChargeForMonth_(month,hikari,props,serviceMonth){
+ if(hikari.length!==1)return null;
+ const account=hikari[0].key,prefix='OPS_BILLING_HIKARI_';
+ const read=k=>{const raw=props.getProperty(k);if(!raw)return null;try{return JSON.parse(raw);}catch(_){return null;}};
+ const valid=h=>!!(h&&h.account===account&&/^\d{4}-(0[1-9]|1[0-2])$/.test(h.serviceMonth||'')&&Number.isSafeInteger(h.gross)&&h.gross>=0&&h.gross<=100000000&&['NON_TAXABLE','TAXABLE_10'].includes(h.taxType)&&h.tax===(h.taxType==='TAXABLE_10'?Math.floor(h.gross/11):0)&&typeof h.confirmedAt==='string'&&h.confirmedAt);
+ const exactKey=prefix+month;
+ if(props.getProperty(exactKey)!==null){const h=read(exactKey);return valid(h)?{...h,sourceMonth:month,recurringPreset:false}:null;}
+ const priorKeys=props.getKeys().filter(k=>k.startsWith(prefix)&&/^\d{4}-(0[1-9]|1[0-2])$/.test(k.slice(prefix.length))&&k.slice(prefix.length)<month).sort().reverse();
+ if(!priorKeys.length)return null;
+ const h=read(priorKeys[0]),sourceMonth=priorKeys[0].slice(prefix.length);
+ if(!valid(h))return null;
+ const latest=hikari[0].latest;
+ if(latest&&latest.cycle>=sourceMonth&&latest.cycle<month&&latest.gross!==h.gross)return null;
+ return {...h,serviceMonth,sourceMonth,recurringPreset:true};
+}
 function opsBillingDraftAdapt_(month,v,snapshot,source){
  const d=snapshot||opsReviewDataCore_(true),plan=opsBillingPlan_(month);v.plan=plan;v.chokoAccounts=d.registry.choko;
  v.chokoEvidence=d.utility.filter(x=>x.property==='CHOKO'&&x.month===plan.CHOKO.utility&&!/duplicate|excluded/i.test(x.status));
- const raw=(source||PropertiesService.getScriptProperties()).getProperty('OPS_BILLING_HIKARI_'+month);
- const charge=raw?JSON.parse(raw):null;
- v.hikariCharge=charge&&v.hikari.length===1&&charge.account===v.hikari[0].key?charge:null;
+ v.hikariCharge=opsHikariChargeForMonth_(month,v.hikari,source||opsBillingReadProperties_(),plan.HIKARI.rent);
  return v;
 }
 function opsBillingDraftPreview(month){assertOwner_();const d=opsBillingReviewSnapshot_(month);return opsBillingDraftAdapt_(month,opsDraftPreviewCore_(month,d),d);}
@@ -185,7 +200,7 @@ function opsPaymentAdjustmentNotice_(payment){
  const yen=n=>n.toLocaleString('ja-JP')+'円';
  return '前回ご請求額'+yen(payment.billed)+'に対し、'+yen(payment.received)+'のご入金を確認いたしました。'+(payment.difference>0?'不足額':'過入金額')+yen(Math.abs(payment.difference))+'を今回のご請求額に反映しております。';
 }
-function opsBillingReadProperties_(){const values=PropertiesService.getScriptProperties().getProperties();return {getProperty:k=>Object.prototype.hasOwnProperty.call(values,k)?values[k]:null};}
+function opsBillingReadProperties_(){const values=PropertiesService.getScriptProperties().getProperties();return {getProperty:k=>Object.prototype.hasOwnProperty.call(values,k)?values[k]:null,getKeys:()=>Object.keys(values)};}
 function opsBillingReviewSnapshot_(month){opsBillingPlan_(month);return opsReviewDataCore_(true,[month,opsShiftMonth_(month+'-01',-1).slice(0,7)]);}
 function opsBillingPreparation(month){assertOwner_();return opsBillingPreparationCore_(month,opsBillingReviewSnapshot_(month),opsBillingReadProperties_());}
 function opsBillingPreparationCore_(month,d,props){
