@@ -66,6 +66,13 @@
 .ops-review-invoice .invoice-line-items td{height:5mm;padding:1mm!important}.ops-review-invoice .invoice-bottom{display:grid;grid-template-columns:51% 30%;justify-content:space-between;margin:3mm 0}
 .ops-review-invoice .invoice-notes{min-height:25mm}.ops-review-invoice .invoice-recipient{min-height:15mm}.ops-review-invoice .ops-seal-sample{float:right}.ops-review-invoice .invoice-title{font-size:19pt}
 @media print{@page{size:A4 portrait;margin:10mm}#print-area{padding:0!important}.ops-review-invoice{width:100%;max-width:none;margin:0;padding:0;border:0;break-inside:avoid;page-break-after:always}.ops-review-invoice .invoice-line-items td{height:4.8mm}.ops-review-invoice .invoice-notes{min-height:25mm}.ops-review-invoice .invoice-head{margin-bottom:3mm}.ops-review-invoice:last-child{page-break-after:auto}}
+ 
+.ops-remittance-table input.ops-pay-attention,.ops-remittance-table select.ops-pay-attention{background:#fff3c8!important;border-color:#d49d36!important;color:#50380a}
+.ops-remittance-table tr.ops-pay-repeat td{background:#eef1ef}.ops-remittance-table tr.ops-pay-repeat input,.ops-remittance-table tr.ops-pay-repeat select{background:#e5eae7;color:#52615a}
+.ops-pay-row-actions{display:flex;gap:3px;flex-wrap:wrap;align-items:center}
+.ops-pay-approval{position:sticky;bottom:-10px;z-index:4;background:#fff;border-top:1px solid var(--line);padding:10px 0;display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px}
+.ops-pay-approval label{display:flex;align-items:center;gap:6px;margin:0}.ops-pay-approval button{margin-left:auto}
+@media(max-width:700px){.ops-pay-approval{gap:5px}.ops-pay-approval strong{width:100%}.ops-pay-approval button{margin-left:0}}
 </style></head><body><div class="shell"><aside id="sidebar"><div class="brand"><span class="mark">S</span><div><b>SASAYA</b><small>PROPERTY OPERATIONS</small></div></div><div class="nav-label" data-ja="業務メニュー" data-en="WORKSPACE">業務メニュー</div><nav id="nav" aria-label="Main navigation"></nav><div class="side-end"><span class="status-dot"></span><span data-ja="非公開パイロット • v0.6" data-en="Private pilot • v0.6">非公開パイロット • v0.6</span></div></aside><main><header class="top"><div class="top-left"><button id="menu" class="icon-button" aria-label="Menu">☰</button><div><small data-ja="株式会社笹屋" data-en="Sasaya Co., Ltd.">株式会社笹屋</small><h1 id="page-title">ダッシュボード</h1></div></div><div class="top-actions"><div class="lang" aria-label="Language"><button id="ja">日本語</button><button id="en">English</button></div><span class="avatar">S</span></div></header><div class="content"><div id="notice" class="notice" role="status"></div><section id="pilot-panel"><h3 data-ja="非公開データベース接続テスト" data-en="Private database connection test">非公開データベース接続テスト</h3><p id="pilot-result" role="status" aria-live="polite">接続確認中 / Checking connection</p><button type="button" class="secondary" id="pilot-refresh" data-ja="再読込" data-en="Reload database">再読込</button><button type="button" class="primary" id="pilot-a" disabled data-ja="架空テスト A を保存" data-en="Save synthetic test A">架空テスト A を保存</button><button type="button" class="primary" id="pilot-b" disabled data-ja="架空テスト B を保存" data-en="Save synthetic test B">架空テスト B を保存</button><p class="muted" data-ja="接続テストと固定の架空契約登録テストのみ保存します。他の画面は見本です。" data-en="Connection test and the fixed synthetic register panel write to the database. Other screens remain demonstrations.">接続テストのみ実データベースに保存します。他の画面は引き続き架空データの試作版です。</p></section><div class="filters"><div><label for="month" data-ja="処理月" data-en="Billing month">処理月</label><input id="month" type="month" value="2026-12"></div><div><label for="property" data-ja="対象物件" data-en="Property">対象物件</label><select id="property"></select></div><span id="cycle" class="muted"></span></div><div id="view"></div></div><footer> SASAYA • Property Operations Center <span data-ja="試作版 / 実データ登録不可" data-en="Prototype / No live records">試作版 / 実データ登録不可</span></footer></main></div><button id="page-top" class="back-top" aria-label="Back to top" title="Back to top">↑</button><dialog id="detail"><div class="dialog-tools"><button id="detail-top" class="back-top" aria-label="Back to top" title="Back to top">↑</button><button id="close-dialog" class="secondary" data-ja="閉じる" data-en="Close">閉じる</button></div><div id="dialog-content"></div></dialog><div id="print-area"></div><script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -793,43 +800,82 @@ function opsLoad(){
  function openPaymentIntake(key){
   if(!paymentIntake||paymentApproveBusy||opsDeveloper||state.page!=='payments')return;
   const x=paymentIntake.pending.find(z=>z.key===key);if(!x)return;
-  const dlg=$('detail'),content=$('dialog-content');
+  const dlg=$('detail'),content=$('dialog-content'),prior=paymentIntake.saved.flatMap(z=>z.receipts),aliases=paymentIntake.aliases||[];
+  const kana=v=>String(v||'').normalize('NFKC').replace(/[\u3041-\u3096]/g,c=>String.fromCharCode(c.charCodeAt(0)+96)).replace(/[\s・･、,]/g,'');
+  const signature=r=>[r.date,kana(r.payer),r.amount].join('|');
+  const match=r=>{
+   const exact=prior.filter(p=>signature(p)===signature(r));
+   if(exact.length)return {kind:exact.length===1?'EXACT':'AMBIGUOUS',receipt:exact.length===1?exact[0]:null};
+   const k=kana(r.payer);
+   return {kind:prior.some(p=>p.date.slice(0,7)===String(r.date||'').slice(0,7)&&((k&&kana(p.payer)===k)||(r.room&&String(p.room)===String(r.room))||(p.date===r.date&&p.amount===r.amount)))?'POSSIBLE':'NEW'};
+  };
   const field=(name,value,type='text')=>'<input name="'+name+'" type="'+type+'" value="'+esc(value??'')+'" '+(type==='number'?'min="1" max="100000000" step="1"':'')+'>';
-  const roomSelect=room=>'<select name="room"><option value="">'+t('要確認','Select room')+'</option>'+paymentIntake.rooms.map(r=>'<option value="'+esc(r)+'" '+(r===room?'selected':'')+'>'+e(r)+'</option>').join('')+'</select>';
+  const rooms=[...new Set([...paymentIntake.rooms,...prior.map(p=>p.room)])].sort((a,b)=>Number(a)-Number(b));
+  const roomSelect=room=>'<select name="room"><option value="">'+t('要確認','Select room')+'</option>'+rooms.map(r=>'<option value="'+esc(r)+'" '+(r===room?'selected':'')+'>'+e(r)+'</option>').join('')+'</select>';
   const label=(ja,en)=>' data-label="'+esc(t(ja,en))+'"';
-  const rowMarkup=r=>'<tr data-receipt-row><td'+label('入金日','Date')+'>'+field('date',r.date,'date')+'</td><td'+label('名義人','Remitter')+'>'+field('payer',r.payer)+'</td><td'+label('金額','Amount')+'>'+field('amount',r.amount,'number')+'</td><td'+label('部屋','Room')+'>'+roomSelect(r.room)+'</td><td'+label('対象請求','Apply to invoice')+'><select name="invoiceKey"></select></td><td'+label('確認','Review')+'><small>'+e(r.pairing==='READING_ORDER'?t('順序で仮割当','Tentative order'):r.pairing==='UNPAIRED'?t('要照合','Unpaired'):t('OCR候補','OCR candidate'))+'</small> <button type="button" class="secondary" data-receipt-remove>'+t('削除','Remove')+'</button></td></tr>';
+  const rowMarkup=r=>'<tr data-receipt-row data-pairing="'+esc(r.pairing||'UNPAIRED')+'"><td'+label('入金日','Date')+'>'+field('date',r.date,'date')+'</td><td'+label('名義人','Remitter')+'>'+field('payer',r.payer)+'</td><td'+label('金額','Amount')+'>'+field('amount',r.amount,'number')+'</td><td'+label('部屋','Room')+'>'+roomSelect(r.room)+'</td><td'+label('対象請求','Apply to invoice')+'><select name="invoiceKey"></select></td><td'+label('確認','Review')+'><small data-pay-status></small><div class="ops-pay-row-actions"><button type="button" class="secondary" data-receipt-check>'+t('行確認','Confirm row')+'</button><button type="button" class="secondary" data-receipt-remove>'+t('行削除','Remove row')+'</button></div></td></tr>';
   $('print-area').innerHTML='';
   content.innerHTML='<h2>'+t('入金書類の確認','Review remittance')+'</h2><p>'+e(x.filename)+' · '+open(x.original,t('原本PDF','Original PDF'))+' · '+open(x.ocr,t('OCR文書','OCR text'))+'</p>'+
-   '<p class="muted">'+t('全行を原本で照合。誤読・抜けを修正し、各入金の対象請求月を選択してください。','Compare every line against the original. Correct misreads and omissions, then select the invoice cycle for each receipt.')+'</p>'+
+   '<p class="muted">'+t('黄色は要確認。修正・確認後は白に戻ります。確認済の重複は灰色で表示し、新規入金のみ集計します。原本との照合は全行必要です。','Amber fields need attention. Correct or confirm them to return to white. Previously approved repeats are gray and excluded from new receipts. Check every row against the original.')+'</p>'+
    (x.status!=='OCR_PENDING_REVIEW'?'<p>'+t('OCR処理エラー。再処理してください。','OCR processing error. Retry intake first.')+'</p>':
-   '<label>'+t('入金月','Receipt month')+' '+field('reportMonth',x.month,'month')+'</label><div><table class="ops-remittance-table"><thead><tr><th>'+t('入金日','Date')+'</th><th>'+t('名義人','Remitter')+'</th><th>'+t('金額','Amount')+'</th><th>'+t('部屋','Room')+'</th><th>'+t('対象請求','Apply to invoice')+'</th><th>'+t('確認','Review')+'</th></tr></thead><tbody id="ops-pay-intake-lines">'+x.rows.map(rowMarkup).join('')+'</tbody></table></div><div class="actions"><button type="button" class="secondary" id="ops-add-receipt">'+t('入金行を追加','Add receipt')+'</button><strong id="ops-pay-intake-total"></strong></div><label style="display:flex;align-items:center;gap:8px;margin:16px 0"><input type="checkbox" name="verified" style="width:auto"> '+t('原本の全入金・日付・金額・請求先・対象月を照合済','I checked every receipt, date, amount, payer and invoice cycle against the original')+'</label><button type="button" class="primary" id="ops-approve-remittance">'+t('入金証憑を確認済にする','Approve remittance evidence')+'</button>');
+   '<label>'+t('入金月','Receipt month')+' '+field('reportMonth',x.month,'month')+'</label><div><table class="ops-remittance-table"><thead><tr><th>'+t('入金日','Date')+'</th><th>'+t('名義人','Remitter')+'</th><th>'+t('金額','Amount')+'</th><th>'+t('部屋','Room')+'</th><th>'+t('対象請求','Apply to invoice')+'</th><th>'+t('確認','Review')+'</th></tr></thead><tbody id="ops-pay-intake-lines">'+x.rows.map(rowMarkup).join('')+'</tbody></table></div><div class="actions"><button type="button" class="secondary" id="ops-add-receipt">'+t('入金行を追加','Add receipt')+'</button></div><div class="ops-pay-approval"><strong id="ops-pay-intake-total"></strong><label><input type="checkbox" name="verified" style="width:auto"> '+t('原本の全行を照合済','All rows checked against original')+'</label><button type="button" class="primary" id="ops-approve-remittance" disabled>'+t('入金を承認','Approve remittances')+'</button></div>');
   dlg.classList.add('ops-remittance-dialog');dlg.addEventListener('close',()=>dlg.classList.remove('ops-remittance-dialog'),{once:true});
   if(!dlg.open)dlg.showModal();dlg.scrollTop=0;
   if(x.status!=='OCR_PENDING_REVIEW')return;
-  const body=$('ops-pay-intake-lines'),total=$('ops-pay-intake-total'),month=content.querySelector('[name="reportMonth"]');
-  const updateTotal=()=>{const rows=[...body.querySelectorAll('[data-receipt-row]')];total.textContent=t('入力合計：','Entered total: ')+yen(rows.reduce((n,tr)=>n+(Number(tr.querySelector('[name="amount"]').value)||0),0));};
+  const body=$('ops-pay-intake-lines'),total=$('ops-pay-intake-total'),month=content.querySelector('[name="reportMonth"]'),verified=content.querySelector('[name="verified"]'),approve=$('ops-approve-remittance');
+  const read=tr=>{const get=n=>tr.querySelector('[name="'+n+'"]').value;return {date:get('date'),payer:get('payer').trim(),amount:Number(get('amount')),room:get('room'),invoiceKey:get('invoiceKey'),distinctConfirmed:tr.dataset.distinct==='yes'}};
+  const choicesFor=r=>paymentIntake.invoices.filter(z=>z.room===r.room&&(!r.date||!z.date||z.date<=r.date)&&(!r.date||z.cycle<=r.date.slice(0,7))).sort((a,b)=>b.cycle.localeCompare(a.cycle));
+  const remaining=z=>z.gross-prior.filter(p=>p.invoiceKey===z.key).reduce((s,p)=>s+p.amount,0);
+  const assess=tr=>{
+   const r=read(tr),p=match(r),inv=paymentIntake.invoices.find(z=>z.key===r.invoiceKey),checked=tr.dataset.checked==='yes';
+   const exact=p.kind==='EXACT'&&p.receipt.room===r.room&&p.receipt.invoiceKey===r.invoiceKey,conflict=p.kind==='AMBIGUOUS'||(p.kind==='EXACT'&&!exact);
+   const valid={date:!!r.date&&r.date.slice(0,7)===month.value,payer:!!r.payer,amount:Number.isSafeInteger(r.amount)&&r.amount>0&&r.amount<=100000000,room:!!r.room,invoiceKey:!!inv&&choicesFor(r).some(z=>z.key===inv.key)};
+   const mapped=[...new Set(aliases.filter(a=>a.kana===kana(r.payer)).map(a=>a.room))];
+   const warnings={date:!valid.date,payer:!valid.payer||(!exact&&aliases.length>0&&(mapped.length!==1||mapped[0]!==r.room)),amount:!valid.amount||(!exact&&(tr.dataset.pairing==='UNPAIRED'||!inv||r.amount!==remaining(inv))),room:!valid.room||(!exact&&mapped.length>0&&!mapped.includes(r.room)),invoiceKey:!valid.invoiceKey||conflict||p.kind==='POSSIBLE'};
+   for(const n of Object.keys(warnings)){const f=tr.querySelector('[name="'+n+'"]');f.classList.toggle('ops-pay-attention',!valid[n]||(!exact&&!checked&&warnings[n])||(conflict&&n==='invoiceKey'));}
+   tr.classList.toggle('ops-pay-repeat',exact);
+   const complete=Object.values(valid).every(Boolean),needs=!exact&&(Object.values(warnings).some(Boolean)||p.kind==='POSSIBLE')&&!checked;
+   const status=tr.querySelector('[data-pay-status]'),btn=tr.querySelector('[data-receipt-check]');
+   const dup=p.kind==='POSSIBLE'&&!r.distinctConfirmed;
+   status.textContent=conflict?t('承認済入金と不一致','Previously approved conflict'):exact?t('承認済・重複除外','Already approved · excluded'):dup?t('類似入金あり・別入金か確認','Possible repeat · verify separate receipt'):!complete?t('入力要確認','Complete required fields'):needs?t('要確認','Review highlighted fields'):checked?t('確認済','Row checked'):t('新規候補','New candidate');
+   btn.hidden=exact||(!needs&&!dup);btn.disabled=!complete||conflict;btn.textContent=dup?t('別入金を確認','Confirm separate receipt'):t('行確認','Confirm row');
+   return {r,exact,ready:complete&&!conflict&&!needs&&!dup};
+  };
+  const updateTotal=()=>{
+   const rows=[...body.querySelectorAll('[data-receipt-row]')].map(assess),newRows=rows.filter(z=>!z.exact),repeated=rows.length-newRows.length;
+   total.textContent=t('新規：','New: ')+newRows.length+' · '+yen(newRows.reduce((n,z)=>n+(z.r.amount||0),0))+'  |  '+t('承認済重複：','Already approved: ')+repeated;
+   approve.disabled=paymentApproveBusy||!verified.checked||!month.value||!rows.length||rows.some(z=>!z.ready);
+  };
+  const clear=tr=>{tr.dataset.checked='';tr.dataset.distinct='';verified.checked=false};
   const bind=(tr,initial)=>{
-   const room=tr.querySelector('[name="room"]'),date=tr.querySelector('[name="date"]'),amount=tr.querySelector('[name="amount"]'),sel=tr.querySelector('[name="invoiceKey"]');
-   const update=()=>{
-    const keep=sel.value,choices=paymentIntake.invoices.filter(z=>z.room===room.value&&(!date.value||z.cycle<=date.value.slice(0,7))).sort((a,b)=>b.cycle.localeCompare(a.cycle));
-    sel.innerHTML='<option value="">'+t('対象月を選択','Select invoice')+'</option>'+choices.map(z=>'<option value="'+esc(z.key)+'">'+e(z.cycle)+' · '+m(z.gross)+'</option>').join('');
+   const room=tr.querySelector('[name="room"]'),date=tr.querySelector('[name="date"]'),payer=tr.querySelector('[name="payer"]'),amount=tr.querySelector('[name="amount"]'),sel=tr.querySelector('[name="invoiceKey"]');
+   const update=(allowSuggest)=>{
+    let r=read(tr),p=match(r),keep=sel.value;
+    if(p.kind==='EXACT'&&allowSuggest){room.value=p.receipt.room;keep=p.receipt.invoiceKey;r=read(tr);}
+    const choices=choicesFor(r);
+    sel.innerHTML='<option value="">'+t('対象月を選択','Select invoice')+'</option>'+choices.map(z=>'<option value="'+esc(z.key)+'">'+e(z.cycle)+' · '+m(z.gross)+(remaining(z)!==z.gross?' · '+t('残','Due')+' '+m(remaining(z)):'')+'</option>').join('');
     if(choices.some(z=>z.key===keep))sel.value=keep;
-    else if(initial){const hits=choices.filter(z=>z.cycle===month.value&&z.gross===Number(amount.value));if(hits.length===1)sel.value=hits[0].key;}
-    initial=false;
+    else if(allowSuggest){const hits=choices.filter(z=>remaining(z)>0&&remaining(z)===r.amount);if(hits.length===1)sel.value=hits[0].key;}
+    updateTotal();
    };
-   room.onchange=update;date.onchange=update;amount.oninput=updateTotal;tr.querySelector('[data-receipt-remove]').onclick=()=>{tr.remove();updateTotal()};update();
+   const change=()=>{clear(tr);update(true)};
+   room.onchange=change;date.onchange=change;amount.oninput=change;
+   payer.oninput=()=>{clear(tr);const hits=[...new Set(aliases.filter(a=>a.kana===kana(payer.value)).map(a=>a.room))];if(hits.length===1)room.value=hits[0];update(true)};
+   sel.onchange=()=>{clear(tr);updateTotal()};
+   tr.querySelector('[data-receipt-remove]').onclick=()=>{if(!confirm(t('この行を確認対象から削除しますか？','Remove this row from the report review?')))return;tr.remove();verified.checked=false;updateTotal()};
+   tr.querySelector('[data-receipt-check]').onclick=()=>{const r=read(tr),p=match(r);if(p.kind==='POSSIBLE'&&!confirm(t('承認済入金とは別の入金であることを原本で確認しましたか？','Have you verified from the original that this is a separate receipt, not an earlier approved payment?')))return;tr.dataset.checked='yes';tr.dataset.distinct=p.kind==='POSSIBLE'?'yes':'';verified.checked=false;updateTotal()};
+   update(initial);
   };
   [...body.querySelectorAll('[data-receipt-row]')].forEach(tr=>bind(tr,true));updateTotal();
-  $('ops-add-receipt').onclick=()=>{body.insertAdjacentHTML('beforeend',rowMarkup({pairing:'UNPAIRED'}));bind(body.lastElementChild,false);updateTotal();};
-  const b=$('ops-approve-remittance');
-  b.onclick=()=>{
+  month.onchange=()=>{[...body.querySelectorAll('[data-receipt-row]')].forEach(clear);updateTotal()};verified.onchange=updateTotal;
+  $('ops-add-receipt').onclick=()=>{body.insertAdjacentHTML('beforeend',rowMarkup({pairing:'UNPAIRED'}));verified.checked=false;bind(body.lastElementChild,false);updateTotal();};
+  approve.onclick=()=>{
    if(paymentApproveBusy)return;
-   const rows=[...body.querySelectorAll('[data-receipt-row]')].map(tr=>{const get=n=>tr.querySelector('[name="'+n+'"]').value;return {date:get('date'),payer:get('payer'),amount:Number(get('amount')),room:get('room'),invoiceKey:get('invoiceKey')};});
-   const confirmed=content.querySelector('[name="verified"]').checked;
-   if(!confirmed||!month.value||!rows.length||rows.some(r=>!r.date||!r.payer||!Number.isSafeInteger(r.amount)||r.amount<1||!r.room||!r.invoiceKey)){alert(t('全行を入力・照合してください。','Complete and verify every row.'));return;}
-   if(!confirm(t('確認用入金証憑として保存しますか？','Save verified remittance evidence? No accounting posting or invoice issuance.')))return;
-   paymentApproveBusy=true;b.disabled=true;
-   google.script.run.withFailureHandler(err=>{paymentApproveBusy=false;b.disabled=false;alert(t('承認不可。','Approval failed. ')+String(err?.message||''))}).withSuccessHandler(()=>{paymentApproveBusy=false;if(dlg.open&&content.contains(b))dlg.close();paymentIntake=null;loadPaymentIntake();alert(t('入金証憑を保存しました。','Verified remittance evidence saved.'))}).opsApprovePaymentIntake(key,{confirmed,month:month.value,rows});
+   const checked=[...body.querySelectorAll('[data-receipt-row]')].map(assess),rows=checked.map(z=>z.r),confirmed=verified.checked;
+   if(!confirmed||!month.value||!rows.length||checked.some(z=>!z.ready)){alert(t('全行を入力・照合してください。','Complete and verify every row.'));return;}
+   if(!confirm(t('新規入金のみ保存し、承認済重複は除外しますか？','Approve new receipts only and exclude previously approved repeats?')))return;
+   paymentApproveBusy=true;approve.disabled=true;
+   google.script.run.withFailureHandler(err=>{paymentApproveBusy=false;updateTotal();alert(t('承認不可。','Approval failed. ')+String(err?.message||''))}).withSuccessHandler(result=>{paymentApproveBusy=false;if(dlg.open&&content.contains(approve))dlg.close();paymentIntake=null;loadPaymentIntake();alert(t('新規承認：','Newly approved: ')+result.count+' · '+t('重複除外：','Previously approved: ')+(result.skipped||0))}).opsApprovePaymentIntake(key,{confirmed,month:month.value,rows});
   };
  }
  function payments(d){return paymentIntakePanel()+paymentEvidencePanel(d)+card(t('銀行照合（手動テスト）','Bank reconciliation (manual test)')+' · '+state.month,'<details><summary>'+t('手動テストを開く','Open manual test controls')+'</summary><p>'+t('テスト保存のみ。請求額を初期表示し、確認ボタンで記録します。差額（請求－受取）は翌月候補。','Test confirmations only; billed amounts are prefilled, not confirmed until you select Confirm. Billed less received is the next-cycle adjustment candidate.')+'</p>'+
